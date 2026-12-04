@@ -561,11 +561,13 @@ describe('SiteFetcher', () => {
     const store = await newStore();
     const web = fakeSite({ '/tools/a/': { body: 'a', type: 'text/html' } });
     const fetcher = new SiteFetcher(store, web.upstream);
-    web.setDelay(150);
+    // The slow request takes 1.5 s and the joiner gives up after 30 ms. The bound sits far from
+    // both, so a busy test machine (timers late by 150 ms and more on CI) does not fail the test.
+    web.setDelay(1500);
     const slow = fetcher.fetchKey('/tools/a/', { timeoutMs: 5000, conditional: false });
     const started = Date.now();
     await expect(fetcher.fetchKey('/tools/a/', { timeoutMs: 30, conditional: false })).rejects.toThrow(/Timed out/);
-    expect(Date.now() - started).toBeLessThan(140);
+    expect(Date.now() - started).toBeLessThan(1000);
     expect((await slow).kind).toBe('stored');
     expect(web.calls.length).toBe(1);
   });
