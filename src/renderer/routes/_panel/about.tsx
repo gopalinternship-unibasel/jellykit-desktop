@@ -33,7 +33,7 @@ function AboutPage() {
           The tools are loaded from {host} and kept up to date from there. The app around them adds the menus, the offline library, opening and saving files, and the question before a tool may use the camera, the microphone or the clipboard.
         </p>
         <p className="prose">
-          This is an unofficial app. It is not made by, or affiliated with, the owner of {info.site.name} ({host}). New versions are published on GitHub.
+          Full credit for the tools goes to {info.site.name} ({host}) and Abhinav, the owner of the site. New versions of this desktop app are published on GitHub.
         </p>
         <div className="links">
           <Link to="/privacy" className="text-btn">

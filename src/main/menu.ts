@@ -227,10 +227,10 @@ export function buildAppMenu(ctx: AppContext, windows: AppWindows, actions: Acti
     },
   ];
   if (mac) {
-    // The app menu. About opens the app's own About page instead of the stock panel: it says
-    // where the tools come from and that the app is unofficial, and lists the version, the
-    // Electron and Chromium versions, the system and the data folder. The quit role quits
-    // through before-quit, which asks the main window to close first (see index.ts).
+    // The app menu. About opens the app's own About page instead of the stock panel: it credits
+    // where the tools come from, and lists the version, the Electron and Chromium versions, the
+    // system and the data folder. The quit role quits through before-quit, which asks the main
+    // window to close first (see index.ts).
     template.unshift({
       label: app.name,
       submenu: [
