@@ -2,7 +2,7 @@
 
 An unofficial desktop app for the free tools of [jellykit.site](https://jellykit.site/), for
 Windows, macOS and Linux. It opens the tools in a window of their own and keeps a complete copy of
-them on your computer, so every tool also works without an internet connection.
+them on your computer, so the tools also work without an internet connection.
 
 This app is not made by, or affiliated with, the owner of jellykit.site. The tools are the
 site's work. This repository holds only the desktop app around them: the tools' code is not part
@@ -19,7 +19,7 @@ Download the file for your system from the
 | macOS 13 Ventura or later, Apple silicon (M1 and later) | `jellykit-desktop-<version>-mac-arm64.dmg` |
 | macOS 13 Ventura or later, Intel | `jellykit-desktop-<version>-mac-x64.dmg` |
 | Ubuntu, Debian, Linux Mint and other Debian-based systems | `jellykit-desktop-<version>-linux-amd64.deb` |
-| Fedora and other RPM-based systems | `jellykit-desktop-<version>-linux-x86_64.rpm` |
+| Fedora and other RPM-based systems that use dnf | `jellykit-desktop-<version>-linux-x86_64.rpm` |
 | Any other Linux | `jellykit-desktop-<version>-linux-x86_64.AppImage` |
 
 `<version>` stands for the version number in the file name, for example `1.4.0`. The Linux
@@ -45,8 +45,8 @@ matter when you compare.
    rights needed) or for everyone who uses the computer (needs administrator rights), and lets you
    choose the folder. The app then appears in the Start menu and on the desktop.
 
-Without installing: unzip `jellykit-desktop-<version>-win-x64.zip` into any folder and start
-`Jellykit Desktop.exe` in it. Windows may show the same warning for it.
+Without installing: unzip `jellykit-desktop-<version>-win-x64.zip` into a new, empty folder and
+start `Jellykit Desktop.exe` in it. Windows may show the same warning for it.
 
 If Smart App Control is turned on (Windows Security, App & browser control), Windows blocks apps
 that are not code-signed, such as this one, and offers no **Run anyway**. The app can then only
@@ -56,7 +56,8 @@ be used with Smart App Control turned off.
 
 1. Open the `.dmg` file and drag **Jellykit Desktop** into **Applications**.
 2. Open the app from Applications. It is not notarized by Apple, so the first time macOS does not
-   open it and says that it cannot check the app. Choose **Done** (not Move to Trash).
+   open it and says that it cannot check the app. Close that message (for example with **Done**),
+   but do not choose **Move to Trash**.
 3. Open **System Settings**, then **Privacy & Security**. Scroll down to the line about
    Jellykit Desktop and choose **Open Anyway**, then confirm with your password. The button is
    there for about an hour after step 2. This is needed once for each version you download.
@@ -78,7 +79,7 @@ Debian, Ubuntu, Linux Mint:
 sudo apt install ./jellykit-desktop-<version>-linux-amd64.deb
 ```
 
-Fedora:
+Fedora (tested), and other RPM-based systems that use dnf:
 
 ```sh
 sudo dnf install ./jellykit-desktop-<version>-linux-x86_64.rpm
@@ -107,7 +108,7 @@ If the AppImage does not start because FUSE is missing, start it with
   of saved files; on the disk they take up about 170 MB. In testing the first download took four to
   six minutes. The toolbar shows how far it has got, and **Library > Offline Library…** shows the
   details.
-- **After that, every tool works offline.** Without a connection the app answers every page from
+- **After that, the tools work offline.** Without a connection the app answers every page from
   the saved copy. **Library > Work Offline** does the same while you are online.
 - **While online, the copy is kept up to date.** When the site publishes a new version, the app
   downloads it and swaps it in only once all of it has arrived.
