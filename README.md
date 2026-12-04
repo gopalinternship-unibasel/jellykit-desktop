@@ -1,12 +1,12 @@
 # Jellykit Desktop
 
-An unofficial desktop app for the free tools of [jellykit.site](https://jellykit.site/), for
-Windows, macOS and Linux. It opens the tools in a window of their own and keeps a complete copy of
-them on your computer, so the tools also work without an internet connection.
+A desktop app for the free tools of [jellykit.site](https://jellykit.site/), for Windows, macOS and
+Linux. It opens the tools in a window of their own and keeps a complete copy of them on your
+computer, so the tools also work without an internet connection.
 
-This app is not made by, or affiliated with, the owner of jellykit.site. The tools are the
-site's work. This repository holds only the desktop app around them: the tools' code is not part
-of it or of the installers, and the app downloads it from jellykit.site, as a browser does.
+Full credit for the tools goes to [jellykit.site](https://jellykit.site/) and Abhinav, the owner of
+the site. This repository holds only the desktop app around them: the tools' code is not part of it
+or of the installers, and the app downloads it from jellykit.site, as a browser does.
 
 ## Download
 
@@ -192,17 +192,6 @@ saved copy that the app shows, opened offline in desktop wording; and an update 
 copy. These longer checks have not been run on macOS or Linux, and the app has not yet been used
 by hand there.
 
-## Known limits
-
-- The app changes the site's English texts that are written for a browser ("Right in your
-  browser", "close other tabs") into words for a desktop app. Since December 2026 the site also
-  offers Chinese, Japanese, Spanish, French, German, Hindi and Arabic. In those languages every
-  tool works the same, offline too, but some texts still speak of a browser.
-- The app shows the live site, so it changes when the site changes. When the site rewrites a
-  text, the new text appears as the site wrote it until a new version of the app covers it.
-- Windows and macOS warn on the first start because the app is not code-signed or notarized
-  (see [Install and start](#install-and-start)).
-
 ## Problems and requests
 
 Open an [issue](https://github.com/gopalinternship-unibasel/jellykit-desktop/issues). Issues are
@@ -214,12 +203,17 @@ jellykit.site in a browser belongs to the site, not to this app.
 How to build, test and release the app, and how it works inside:
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
+## Credits
+
+All of the tools in this app come from [jellykit.site](https://jellykit.site/). Full credit for the
+site and its tools goes to Abhinav, the owner of jellykit.site.
+
 ## Licence
 
 The code in this repository is under the [MIT licence](LICENSE). It covers this repository only.
-The tools that the app shows, their code, texts and images, and the Jellykit name belong to the
-owner of jellykit.site; they are not part of this repository or of the installers, and the
-licence grants no rights to them.
+The tools that the app shows, their code, texts and images, and the Jellykit name belong to
+Abhinav, the owner of [jellykit.site](https://jellykit.site/); they are not part of this
+repository or of the installers, and the licence grants no rights to them.
 
 The installers also contain open-source software under its own licences: Electron (with
 Chromium), which brings its own licence files, and packages such as React and TanStack, whose
