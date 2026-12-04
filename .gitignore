@@ -1,0 +1,37 @@
+# dependencies
+node_modules/
+
+# build output and packaged apps
+out/
+release*/
+older-builds/
+dist/
+*.blockmap
+builder-debug.yml
+builder-effective-config.yaml
+
+# generated at build time (scripts/build.mjs and the TanStack Router plugin)
+src/generated/
+src/renderer/routeTree.gen.ts
+.tanstack/
+*.tsbuildinfo
+
+# end-to-end runs: throw-away profiles, screenshots and probes, and the release smoke test's
+# results and downloaded packages (release.yml)
+.e2e/
+smoke/
+pkgs/
+
+# logs and local files
+*.log
+npm-debug.log*
+coverage/
+.env
+.env.*
+
+# editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

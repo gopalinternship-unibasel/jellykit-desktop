@@ -1,0 +1,391 @@
+# Builds the installers on Windows, macOS (Apple silicon and Intel) and Linux, tests them, and
+# attaches them to a draft GitHub release.
+#
+# Start it by pushing a tag that matches package.json, for example v1.4.0. Started by hand
+# (workflow_dispatch), it builds and tests but publishes nothing, on whatever branch or tag it is
+# started.
+#
+# What is started and what is only installed:
+#   Windows  the unpacked app, the installer (installed silently, then the installed app is
+#            started) and the zip (unpacked, then started).
+#   macOS    the app copied out of the dmg, on Apple silicon and on Intel.
+#   Linux    the .deb (installed, then started, on Ubuntu 24.04, 22.04 and 26.04) and the
+#            AppImage (started after unpacking itself on Ubuntu 24.04, and mounted through FUSE on
+#            Ubuntu 22.04 and 26.04 where the machine has FUSE). The .rpm is only installed, on
+#            Fedora, and not started: the install, the program's shared libraries, a reinstall
+#            and a removal are checked there.
+#
+# The smoke test (tests/e2e/release-smoke.mjs) starts the packaged app with a fresh profile,
+# loads the site, and on one package per system also downloads the whole offline library
+# once and opens pages again with the network cut. Its screenshots, logs and summary are kept as
+# workflow artifacts ("smoke-..."). The app's profile is left out of them: it holds a saved copy
+# of the site and the browser's caches; the test keeps a copy of the app's fault log (errors.log)
+# next to the summary instead.
+#
+# Each smoke step has a time limit a little above the test's own (the download limit given with
+# --timeout-min plus 20 minutes, or 20 minutes without the download), so that the test ends a
+# run that hangs by itself and still writes its summary.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: win-x64
+            os: windows-latest
+            args: --win --x64
+          - label: mac-arm64
+            os: macos-latest
+            args: --mac --arm64
+            smoke: ''
+          - label: mac-x64
+            os: macos-26-intel
+            args: --mac --x64
+            smoke: --no-sync
+          - label: linux-x64
+            os: ubuntu-24.04
+            args: --linux --x64
+    runs-on: ${{ matrix.os }}
+    # Above the sum of the smoke steps' own limits (Windows 55 + 25 + 25 minutes) plus packaging,
+    # so that a hung smoke run is ended by its step limit and its test writes summary.json.
+    timeout-minutes: 140
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Tag matches the version in package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json ($v)"
+            exit 1
+          fi
+
+      - name: Linux tools (rpm for the .rpm package, Xvfb for the smoke test)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm xvfb
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Package
+        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: List packages
+        run: ls -la release
+
+      # ---- Windows -------------------------------------------------------------------
+      - name: Smoke test, unpacked app (online, offline library, offline)
+        if: runner.os == 'Windows'
+        timeout-minutes: 55
+        run: node tests/e2e/release-smoke.mjs --exe "release/win-unpacked/Jellykit Desktop.exe" --out smoke/win-unpacked --timeout-min 30
+      - name: Smoke test, installer (silent install, start once)
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release -Filter 'jellykit-desktop-*-win-x64.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer not found' }
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Jellykit Desktop.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'The installed app was not found under %LOCALAPPDATA%\Programs' }
+          Write-Host "Installed at $($exe.FullName)"
+          node tests/e2e/release-smoke.mjs --exe "$($exe.FullName)" --out smoke/win-installed --no-sync
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test, portable zip (unpacked, start once)
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem release -Filter 'jellykit-desktop-*-win-x64.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Zip not found' }
+          Expand-Archive -Path $zip.FullName -DestinationPath "$env:RUNNER_TEMP\jk-zip"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\jk-zip" -Recurse -Filter 'Jellykit Desktop.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Jellykit Desktop.exe not found in the zip' }
+          node tests/e2e/release-smoke.mjs --exe "$($exe.FullName)" --out smoke/win-zip --no-sync
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # ---- macOS ---------------------------------------------------------------------
+      # Without an Apple Developer ID the app is signed ad hoc (package.json: mac.identity "-").
+      # Apple silicon refuses to start code without a valid signature, so check it.
+      - name: Check the ad-hoc signature
+        if: runner.os == 'macOS'
+        run: |
+          app="$(ls -d release/mac*/Jellykit\ Desktop.app | head -1)"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Format|Signature)'
+          plutil -p "$app/Contents/Info.plist" | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|LSMinimumSystemVersion|NSCamera|NSMicrophone'
+      # The dmg is the only macOS package. The app is copied out of it, as a user does, and started:
+      # with the offline library on Apple silicon, without it on Intel (matrix.smoke).
+      - name: Smoke test, app copied from the dmg
+        if: runner.os == 'macOS'
+        timeout-minutes: 55
+        run: |
+          dmg="$(ls release/*.dmg | head -1)"
+          mkdir -p "$RUNNER_TEMP/jk-dmg"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/jk-dmg" "$dmg"
+          cp -R "$RUNNER_TEMP/jk-dmg/Jellykit Desktop.app" "$RUNNER_TEMP/"
+          hdiutil detach "$RUNNER_TEMP/jk-dmg" || { sleep 3; hdiutil detach -force "$RUNNER_TEMP/jk-dmg"; }
+          codesign --verify --deep --strict "$RUNNER_TEMP/Jellykit Desktop.app"
+          node tests/e2e/release-smoke.mjs --exe "$RUNNER_TEMP/Jellykit Desktop.app/Contents/MacOS/Jellykit Desktop" --out smoke/${{ matrix.label }} --timeout-min 30 ${{ matrix.smoke }}
+
+      # ---- Linux ---------------------------------------------------------------------
+      # On Ubuntu 24.04 AppArmor blocks the user namespaces Chromium's sandbox needs
+      # (kernel.apparmor_restrict_unprivileged_userns=1). The .deb installs an AppArmor profile
+      # that allows them for the app, so the app must run with the sandbox here
+      # (--expect-sandbox). The log shows the conditions: the setting, the sandbox helper and the
+      # profile.
+      - name: Install the .deb
+        if: runner.os == 'Linux'
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns || echo "kernel.apparmor_restrict_unprivileged_userns does not exist on this system"
+          sudo apt-get install -y "./$(ls release/*.deb | head -1)"
+          ls -l "/opt/Jellykit Desktop/chrome-sandbox"
+          if [ -f /etc/apparmor.d/jellykit-desktop ]; then
+            ls -l /etc/apparmor.d/jellykit-desktop
+            cat /etc/apparmor.d/jellykit-desktop
+          else
+            echo "No AppArmor profile was installed (/etc/apparmor.d/jellykit-desktop)"
+          fi
+      - name: The installed program's shared libraries resolve
+        if: runner.os == 'Linux'
+        run: |
+          ldd "/opt/Jellykit Desktop/jellykit-desktop" | tee ldd.txt
+          if grep -q 'not found' ldd.txt; then
+            echo "Shared libraries of the program that are not found:"
+            grep 'not found' ldd.txt
+            exit 1
+          fi
+      - name: Smoke test, installed .deb (online, offline library, offline)
+        if: runner.os == 'Linux'
+        timeout-minutes: 55
+        run: xvfb-run -a node tests/e2e/release-smoke.mjs --exe "/opt/Jellykit Desktop/jellykit-desktop" --out smoke/linux-deb --timeout-min 30 --expect-sandbox
+      # The AppImage's own launcher (AppRun) adds --no-sandbox when 'unshare -Ur true' fails,
+      # which it does where AppArmor blocks user namespaces, so the sandbox is not required here;
+      # summary.json records which way the app started. The test lets the AppImage unpack itself
+      # first (APPIMAGE_EXTRACT_AND_RUN); the start through FUSE is in linux-compat.
+      - name: Smoke test, AppImage (unpacks itself, then starts)
+        if: runner.os == 'Linux'
+        timeout-minutes: 25
+        run: |
+          appimage="$(ls release/*.AppImage | head -1)"
+          chmod +x "$appimage"
+          xvfb-run -a node tests/e2e/release-smoke.mjs --exe "$appimage" --out smoke/linux-appimage --no-sync
+
+      - name: Keep the smoke test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-${{ matrix.label }}
+          path: |
+            smoke
+            !smoke/**/profile/**
+          if-no-files-found: ignore
+          retention-days: 30
+      # The packages are compressed already, so they are stored as they are.
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.label }}
+          path: |
+            release/jellykit-desktop-*
+            !release/*.blockmap
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  # The .deb on the oldest and the newest Ubuntu the runners offer (installed, its shared
+  # libraries checked, started with the sandbox required), and the AppImage started the normal
+  # way, mounted through FUSE, where the machine has FUSE.
+  # It runs even when a Windows or macOS build failed, as long as the Linux packages were made;
+  # publishing still needs every job to succeed.
+  # ubuntu-22.04 is being retired (actions/runner-images issue #14254): its jobs fail during the
+  # brownouts on 23 and 30 March and 6 and 13 April 2027, and it is not offered at all from
+  # 17 April 2027. So a failure of that leg does not block publishing; remove the leg by then.
+  linux-compat:
+    name: Linux check (${{ matrix.os }})
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'ubuntu-22.04' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-linux-x64
+          path: pkgs
+      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: Install the .deb
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns || echo "kernel.apparmor_restrict_unprivileged_userns does not exist on this system"
+          sudo apt-get install -y "./$(ls pkgs/*.deb | head -1)"
+          ls -l "/opt/Jellykit Desktop/chrome-sandbox"
+          if [ -f /etc/apparmor.d/jellykit-desktop ]; then
+            ls -l /etc/apparmor.d/jellykit-desktop
+            cat /etc/apparmor.d/jellykit-desktop
+          else
+            echo "No AppArmor profile was installed (/etc/apparmor.d/jellykit-desktop)"
+          fi
+      - name: The installed program's shared libraries resolve
+        run: |
+          ldd "/opt/Jellykit Desktop/jellykit-desktop" | tee ldd.txt
+          if grep -q 'not found' ldd.txt; then
+            echo "Shared libraries of the program that are not found:"
+            grep 'not found' ldd.txt
+            exit 1
+          fi
+      - name: Smoke test, installed .deb
+        timeout-minutes: 25
+        run: xvfb-run -a node tests/e2e/release-smoke.mjs --exe "/opt/Jellykit Desktop/jellykit-desktop" --out smoke/deb --no-sync --expect-sandbox
+      # Mounting needs /dev/fuse and a fusermount3 or fusermount program; without them the step
+      # says why and passes, because the build job has already started the AppImage unpacked.
+      - name: Smoke test, AppImage mounted through FUSE
+        timeout-minutes: 25
+        run: |
+          appimage="$(ls pkgs/*.AppImage | head -1)"
+          chmod +x "$appimage"
+          fusermount_program="$(command -v fusermount3 || command -v fusermount || true)"
+          if [ ! -e /dev/fuse ]; then
+            echo "Skipped: /dev/fuse does not exist on this machine, so the AppImage cannot mount itself."
+            exit 0
+          fi
+          if [ -z "$fusermount_program" ]; then
+            echo "Skipped: neither fusermount3 nor fusermount is installed, so the AppImage cannot mount itself."
+            exit 0
+          fi
+          ls -l /dev/fuse "$fusermount_program"
+          xvfb-run -a node tests/e2e/release-smoke.mjs --exe "$appimage" --out smoke/appimage-fuse --no-sync --appimage-fuse
+      - name: Keep the smoke test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-${{ matrix.os }}
+          path: |
+            smoke
+            !smoke/**/profile/**
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The .rpm on Fedora is installed, not started: it resolves its dependencies and installs, the
+  # program's shared libraries resolve, a reinstall keeps the command /usr/bin/jellykit-desktop
+  # (a reinstall runs the old copy's after-remove script the way an upgrade does), and a removal
+  # takes the command away. Like linux-compat, it runs even when a Windows or macOS build failed.
+  rpm-check:
+    name: Install check (Fedora)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-linux-x64
+          path: pkgs
+      - name: Install the .rpm
+        run: dnf install -y pkgs/*.rpm
+      - run: rpm -qi jellykit-desktop
+      - run: ls -la "/opt/Jellykit Desktop/"
+      - name: The installed program's shared libraries resolve
+        run: |
+          command -v ldd >/dev/null || dnf install -y /usr/bin/ldd
+          ldd "/opt/Jellykit Desktop/jellykit-desktop" | tee ldd.txt
+          if grep -q 'not found' ldd.txt; then
+            echo "Shared libraries of the program that are not found:"
+            grep 'not found' ldd.txt
+            exit 1
+          fi
+      - name: A reinstall keeps the command, a removal takes it away
+        run: |
+          rpm_file="$(realpath "$(ls pkgs/*.rpm | head -1)")"
+          command_is_there() {
+            ls -l /usr/bin/jellykit-desktop &&
+              [ "$(readlink -f /usr/bin/jellykit-desktop)" = "/opt/Jellykit Desktop/jellykit-desktop" ]
+          }
+          if ! command_is_there; then
+            echo "After the install, /usr/bin/jellykit-desktop is missing or does not lead to the app"
+            exit 1
+          fi
+          # rpm runs the replaced copy's after-remove script with 1 as its first argument here,
+          # after the new copy's after-install script, as on an upgrade.
+          rpm -Uvh --replacepkgs "$rpm_file"
+          if ! command_is_there; then
+            echo "After the reinstall, /usr/bin/jellykit-desktop is missing or does not lead to the app"
+            exit 1
+          fi
+          dnf remove -y jellykit-desktop
+          if [ -e /usr/bin/jellykit-desktop ] || [ -L /usr/bin/jellykit-desktop ]; then
+            echo "After the removal, /usr/bin/jellykit-desktop is still there:"
+            ls -l /usr/bin/jellykit-desktop
+            exit 1
+          fi
+          echo "After the removal, /usr/bin/jellykit-desktop is gone."
+
+  publish:
+    name: Draft the GitHub release
+    # Only for a pushed version tag: a run started by hand publishes nothing, even on a tag.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, linux-compat, rpm-check]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          draft: true
+          name: Jellykit Desktop ${{ github.ref_name }}
+          body_path: .github/release-notes.md
+          files: dist/*
+          fail_on_unmatched_files: true

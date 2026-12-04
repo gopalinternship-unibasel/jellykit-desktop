@@ -1,0 +1,194 @@
+{
+  "name": "jellykit-desktop",
+  "productName": "Jellykit Desktop",
+  "version": "1.4.0",
+  "description": "Unofficial desktop app for the jellykit.site tools, with a complete offline copy. For Windows, macOS and Linux.",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.cjs",
+  "author": {
+    "name": "gopalinternship-unibasel",
+    "email": "237401192+gopalinternship-unibasel@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/gopalinternship-unibasel/jellykit-desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gopalinternship-unibasel/jellykit-desktop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gopalinternship-unibasel/jellykit-desktop/issues"
+  },
+  "desktopName": "jellykit-desktop.desktop",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:renderer": "vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "icon": "node scripts/make-icon.mjs",
+    "e2e": "npm run build && node tests/e2e/run.mjs",
+    "dist": "npm run build && electron-builder --publish never",
+    "dist:dir": "npm run build && electron-builder --dir --publish never",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never"
+  },
+  "build": {
+    "appId": "io.github.gopalinternship-unibasel.jellykit-desktop",
+    "productName": "Jellykit Desktop",
+    "copyright": "Copyright © 2026 gopalinternship-unibasel",
+    "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "!out/**/*.map",
+      "!out/THIRD_PARTY_NOTICES.txt",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "out/THIRD_PARTY_NOTICES.txt",
+        "to": "THIRD_PARTY_NOTICES.txt"
+      }
+    ],
+    "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "electronLanguages": [
+      "en-US",
+      "en-GB",
+      "de"
+    ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Jellykit Desktop",
+      "uninstallDisplayName": "Jellykit Desktop",
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "darkModeSupport": true,
+      "extendInfo": {
+        "NSCameraUsageDescription": "A tool you open in Jellykit Desktop asked to use the camera.",
+        "NSMicrophoneUsageDescription": "A tool you open in Jellykit Desktop asked to use the microphone.",
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Files for the Jellykit tools",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.data"
+            ]
+          }
+        ]
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "synopsis": "Unofficial desktop app for the jellykit.site tools",
+      "description": "Opens the free tools of jellykit.site in a desktop window and keeps a complete copy of them on the computer, so that every tool also works without a connection.",
+      "maintainer": "gopalinternship-unibasel <237401192+gopalinternship-unibasel@users.noreply.github.com>",
+      "syncDesktopName": true,
+      "mimeTypes": [
+        "application/pdf",
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "image/svg+xml",
+        "image/avif",
+        "image/heic",
+        "image/bmp",
+        "image/tiff",
+        "text/plain",
+        "text/csv",
+        "text/markdown",
+        "application/json",
+        "application/xml",
+        "application/zip",
+        "audio/mpeg",
+        "audio/wav",
+        "video/mp4",
+        "video/webm",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      ]
+    },
+    "rpm": {
+      "afterRemove": "build/linux/rpm-after-remove.tpl"
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.0",
+    "@tanstack/react-form": "^1.33.6",
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-table": "^9.3.1",
+    "@tanstack/router-plugin": "^1.170.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.86.0",
+    "pdfjs-dist": "^6.3.289",
+    "playwright-core": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

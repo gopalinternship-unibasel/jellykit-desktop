@@ -1,0 +1,44 @@
+# Checks every push to main and every pull request on the three systems the app is built for:
+# the build, the type check, the unit tests and a syntax check of the end-to-end and build
+# scripts. No packaging here (that is release.yml) and no end-to-end runs: those drive the real
+# app against the live site.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The build writes two generated files the type check needs
+      # (src/generated/pdfjs-files.json and src/renderer/routeTree.gen.ts).
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      # The end-to-end scripts are not run here (see above), so at least their syntax is checked.
+      - name: Syntax check of the end-to-end and build scripts
+        shell: bash
+        run: for f in tests/e2e/*.mjs scripts/*.mjs; do node --check "$f"; done
