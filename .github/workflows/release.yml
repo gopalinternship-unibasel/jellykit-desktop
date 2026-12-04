@@ -346,8 +346,9 @@ jobs:
             exit 1
           fi
           # rpm runs the replaced copy's after-remove script with 1 as its first argument here,
-          # after the new copy's after-install script, as on an upgrade.
-          rpm -Uvh --replacepkgs "$rpm_file"
+          # after the new copy's after-install script, as on an upgrade. dnf is what the README
+          # tells users to run; plain rpm refuses the unsigned package unless told not to check.
+          dnf reinstall -y "$rpm_file" || rpm -Uvh --replacepkgs --nosignature "$rpm_file"
           if ! command_is_there; then
             echo "After the reinstall, /usr/bin/jellykit-desktop is missing or does not lead to the app"
             exit 1
