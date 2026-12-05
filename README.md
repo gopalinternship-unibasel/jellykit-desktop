@@ -4,7 +4,7 @@ A desktop app for the free tools of [jellykit.site](https://jellykit.site/), for
 
 Run every tool in its own dedicated window, with a local copy kept on your computer so the tools also work without an internet connection.
 
-> **Credits:** All of the tools are the work of [jellykit.site](https://jellykit.site/) and **Abhinav**, the owner of the site. This repository holds only the desktop app around them—the tools' code is not part of this repository's code or its installers. The app downloads it at runtime: the English pages as one file from this repository's [offline-pack](https://github.com/gopalinternship-unibasel/jellykit-desktop/releases/tag/offline-pack) release, a copy of the site that is renewed when the site changes, and everything else directly from `jellykit.site`, just like a browser.
+> **Credits:** All of the tools are the work of [jellykit.site](https://jellykit.site/) and **Abhinav**, the creator of the site. This repository holds only the desktop app around them—the tools' code is not part of this repository's code or its installers. The app downloads it at runtime: the English pages as one file from this repository's [offline-pack](https://github.com/gopalinternship-unibasel/jellykit-desktop/releases/tag/offline-pack) release, a copy of the site that is renewed when the site changes, and everything else directly from `jellykit.site`, just like a browser.
 
 [Download](#download) · [Install](#install-and-start) · [Offline Mode](#how-offline-mode-works) · [Features](#features) · [Your Data](#your-data) · [Update](#update) · [Uninstall](#uninstall) · [Help](#problems-and-requests)
 
@@ -213,12 +213,12 @@ Instructions for building, testing, and releasing the app—and an overview of h
 
 ## Credits
 
-All of the tools in this app come from [jellykit.site](https://jellykit.site/). Full credit for the site and its tools goes to **Abhinav**, the owner of `jellykit.site`.
+All of the tools in this app come from [jellykit.site](https://jellykit.site/). Full credit for the site and its tools goes to **Abhinav**, the creator of `jellykit.site`.
 
 ## Licence
 
 The code in this repository is under the [MIT licence](LICENSE). It covers this repository only.
 
-The tools that the app shows—their code, texts, and images—and the Jellykit name belong to **Abhinav**, the owner of [jellykit.site](https://jellykit.site/); they are not part of this repository's code or of the installers, and the licence grants no rights to them. It grants none to the copy of the English pages on the offline-pack release either.
+The tools that the app shows—their code, texts, and images—and the Jellykit name belong to **Abhinav**, the creator of [jellykit.site](https://jellykit.site/); they are not part of this repository's code or of the installers, and the licence grants no rights to them. It grants none to the copy of the English pages on the offline-pack release either.
 
 The installers also contain open-source software under its own licences: Electron (with Chromium), which brings its own licence files, and packages such as React and TanStack, whose licence texts are in `THIRD_PARTY_NOTICES.txt` in the app's `resources` folder.
