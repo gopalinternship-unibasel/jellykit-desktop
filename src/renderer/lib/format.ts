@@ -1,4 +1,5 @@
 import { fileManagerName, isMac, osName, primaryKeyName, showInFolderLabel } from '../../shared/platform';
+import { withoutLanguage } from '../../shared/site-pages';
 import type { DownloadRecord, LibraryStatus } from '../../shared/types';
 
 const UNITS = ['bytes', 'KB', 'MB', 'GB'] as const;
@@ -73,6 +74,14 @@ export function missingSummary(listed: number): string {
 export function syncErrorNotice(error: string, online: boolean): string {
   const reason = error.trim().replace(/[.\s]+$/, '');
   return `The last download did not finish: ${reason}. ${online ? 'Try again.' : 'Check the connection and try again.'}`;
+}
+
+/** Readable tool label for the "Made with" column of Downloads, in English or any other language folder. */
+export function downloadToolName(sourcePath: string): string {
+  const stripped = withoutLanguage(sourcePath);
+  const id = /^\/tools\/([^/]+)\/$/.exec(stripped)?.[1];
+  if (id) return id.replace(/-/g, ' ');
+  return stripped === '/' ? 'Home' : sourcePath;
 }
 
 /** The state line under a file on the Downloads page, or null when the file is simply there. */

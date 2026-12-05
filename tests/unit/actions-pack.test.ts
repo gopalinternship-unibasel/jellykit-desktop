@@ -202,4 +202,39 @@ describe('Actions language queue and pack cancellation', () => {
     await expect(pending).rejects.toThrow(/cancelled/);
     expect(fakeReq.abort).toHaveBeenCalledTimes(1);
   });
+
+  it('toggles the site theme button by icon as well as English aria-label', async () => {
+    const runInPage = vi.fn().mockResolvedValue(true);
+    const { store, fetcher, library } = await setupActions(miniSite('B1'), {
+      manifest: async () => {
+        throw new Error('unused');
+      },
+      download: async () => {
+        throw new Error('unused');
+      },
+    });
+    const ctx = { store, fetcher, library } as unknown as AppContext;
+    const windows = {
+      main: () => ({ runInPage }),
+      ensureMain: () => {
+        throw new Error('unused');
+      },
+      panel: { open: vi.fn(), window: null },
+      picker: {},
+    } as unknown as AppWindows;
+    const actions = new Actions(ctx, windows, {
+      manifest: async () => {
+        throw new Error('unused');
+      },
+      download: async () => {
+        throw new Error('unused');
+      },
+    });
+    actions.toggleSiteTheme();
+    expect(runInPage).toHaveBeenCalledTimes(1);
+    const [script, userGesture] = runInPage.mock.calls[0] as [string, boolean];
+    expect(userGesture).toBe(true);
+    expect(script).toContain('svg.lucide-moon');
+    expect(script).toContain('svg.lucide-sun');
+  });
 });

@@ -464,10 +464,14 @@ export class Actions {
   /**
    * Presses the site's own theme button, so the site's logic stays in charge of its theme.
    * It stands for the user's click on the menu item, so it runs with a user gesture.
+   * Non-English pages translate the button's aria-label, so its sun/moon icon is checked too.
    */
   toggleSiteTheme(): void {
     void this.windows
       .main()
-      ?.runInPage(`(() => { const b = document.querySelector('button[aria-label^="Switch to "]'); if (b) b.click(); return !!b; })()`, true);
+      ?.runInPage(
+        `(() => { const b = document.querySelector('button[aria-label^="Switch to "]') || document.querySelector('header button:has(> svg.lucide-moon, > svg.lucide-sun)') || document.querySelector('button[aria-label]:has(> svg.lucide-moon, > svg.lucide-sun)'); if (b) b.click(); return !!b; })()`,
+        true,
+      );
   }
 }

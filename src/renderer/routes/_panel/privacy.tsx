@@ -39,7 +39,7 @@ function PrivacyPage() {
         </h2>
         <ul className="points">
           <li>
-            <strong>Getting the tools.</strong> On first start, and whenever a newer version exists, the app downloads the tools from {host} and keeps them in the offline library. After that they work without a connection.
+            <strong>Getting the tools.</strong> On first start, and whenever a newer version exists, the app downloads the English pages from this repository’s releases on GitHub (and other languages you ask for from {host}) and keeps them in the offline library. After that they work without a connection.
           </li>
           <li>
             <strong>Counting page views.</strong> The tools come with a page-view counter (analytics.{host}). By the tools’ own description it records the page address, the country and the kind of browser and device, without cookies. It never receives your files or anything you type into a tool. You can switch it off under Settings, Privacy.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultDownloadsText,
+  downloadToolName,
   fileSourceName,
   homeSymbol,
   homeSymbolNote,
@@ -134,5 +135,17 @@ describe('find bar and developer tools hints', () => {
     // what the symbol stands for.
     const unc = '\\\\server\\share\\jane\\AppData\\Roaming\\Jellykit Desktop';
     expect(shortenHome(unc, 'win32')).toBe(unc);
+  });
+});
+
+describe('downloadToolName', () => {
+  it('formats tool and home paths in English and in two- or three-letter language folders', () => {
+    expect(downloadToolName('/tools/pdf-merge/')).toBe('pdf merge');
+    expect(downloadToolName('/de/tools/pdf-merge/')).toBe('pdf merge');
+    expect(downloadToolName('/bho/tools/image-resize/')).toBe('image resize');
+    expect(downloadToolName('/')).toBe('Home');
+    expect(downloadToolName('/de/')).toBe('Home');
+    expect(downloadToolName('/mai/')).toBe('Home');
+    expect(downloadToolName('/pdf/')).toBe('/pdf/');
   });
 });

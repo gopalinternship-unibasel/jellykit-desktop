@@ -61,9 +61,9 @@ export function languageOfPath(pathname: string): string {
 }
 
 /** A path of the site without its language folder: /contact/ for /de/contact/. */
-function withoutLanguage(path: string): string {
+export function withoutLanguage(path: string): string {
   const folder = languageFolder(path);
-  return folder === null ? path : path.slice(folder.length + 1);
+  return folder === null ? path : path.slice(folder.length + 1) || '/';
 }
 
 /** The English name of a language code, for example 'German' for 'de'. */

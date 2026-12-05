@@ -158,7 +158,7 @@ async function start(): Promise<void> {
       actions?.publishStatus();
       setTimeout(() => {
         if (Date.now() - lastBuildSyncAt < BUILD_SYNC_INTERVAL_MS) return;
-        if (!library.isRunning && settings.value.offline.autoSync && ctxRef && ctxRef.isOnline() && !ctxRef.workOffline()) {
+        if (!library.progress.running && settings.value.offline.autoSync && ctxRef && ctxRef.isOnline() && !ctxRef.workOffline()) {
           lastBuildSyncAt = Date.now();
           void actions?.checkForUpdate();
         }
@@ -226,7 +226,7 @@ async function start(): Promise<void> {
     // Windows sends no before-quit or will-quit when it shuts down or logs off; the window
     // saves its own position, and the library index and download history are written here.
     created.win.on('session-end', () => {
-      library.cancel();
+      actions?.cancelSync();
       downloads.persistForQuit();
       store.flushSync();
     });
@@ -337,7 +337,7 @@ async function start(): Promise<void> {
     if (next.appearance.shellTheme !== previous.appearance.shellTheme) main?.applyTheme();
     if (next.shortcuts.globalToggle !== previous.shortcuts.globalToggle) applyGlobalShortcut(true);
     if (next.offline.workOffline !== previous.offline.workOffline) {
-      if (next.offline.workOffline) library.cancel();
+      if (next.offline.workOffline) act.cancelSync();
       else void act.checkForUpdate();
     }
     if (
@@ -358,7 +358,7 @@ async function start(): Promise<void> {
   let lastComplete = store.meta.complete;
   const statusPoll = setInterval(() => {
     const online = ctx.isOnline();
-    const running = library.isRunning;
+    const running = library.progress.running;
     const complete = store.meta.complete;
     if (online !== lastOnline) {
       act.publishStatus(true);
@@ -395,8 +395,8 @@ async function start(): Promise<void> {
     clearInterval(statusPoll);
     clearInterval(updateTimer);
     globalShortcut.unregisterAll();
-    // Stop the library run first, so no further entries arrive while the index is written.
-    library.cancel();
+    // Stop the library run (or GitHub pack download) first, so no further entries arrive while the index is written.
+    act.cancelSync();
     downloads.persistForQuit();
     store.flushSync();
   });

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { DownloadRecord } from '../../../shared/types';
 import { showInFolderLabel } from '../../../shared/platform';
 import { ActionError, LoadError } from '../../components/Problems';
-import { downloadNote, formatBytes, formatWhen, showInFolderAria } from '../../lib/format';
+import { downloadNote, downloadToolName, formatBytes, formatWhen, showInFolderAria } from '../../lib/format';
 import { queries, shell } from '../../lib/shell';
 import { useAction } from '../../lib/use-action';
 
@@ -18,12 +18,6 @@ const features = tableFeatures({
   sortFns: { text: sortFn_text, basic: sortFn_basic },
 });
 const helper = createColumnHelper<typeof features, DownloadRecord>();
-
-const toolName = (sourcePath: string): string => {
-  const id = /^\/tools\/([^/]+)\/$/.exec(sourcePath)?.[1];
-  if (!id) return sourcePath === '/' ? 'Home' : sourcePath;
-  return id.replace(/-/g, ' ');
-};
 
 const columns = helper.columns([
   helper.accessor('filename', {
@@ -56,7 +50,7 @@ const columns = helper.columns([
     sortFn: 'text',
     cell: (ctx) => (
       <button type="button" className="text-btn text-btn--plain" onClick={() => void shell.invoke('nav:go', ctx.row.original.sourcePath)}>
-        {toolName(ctx.row.original.sourcePath)}
+        {downloadToolName(ctx.row.original.sourcePath)}
       </button>
     ),
   }),
