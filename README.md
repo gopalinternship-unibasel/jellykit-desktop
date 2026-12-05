@@ -29,7 +29,7 @@ Get the file for your system from the [**Latest Release**](https://github.com/go
 | **Fedora** & other `dnf` distros | `jellykit-desktop-<version>-linux-x86_64.rpm` | RPM-based distros (`dnf`) |
 | **Any other Linux** | `jellykit-desktop-<version>-linux-x86_64.AppImage` | Portable, works on any distro |
 
-- Replace `<version>` with the release version number (for example, `1.5.0`).
+- Replace `<version>` with the release version number (for example, `1.5.1`).
 - Linux packages are for **64-bit x86_64** (Intel/AMD) only; there is no ARM build (such as for Raspberry Pi).
 
 <details>

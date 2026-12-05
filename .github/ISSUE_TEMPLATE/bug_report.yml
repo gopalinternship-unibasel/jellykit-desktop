@@ -14,7 +14,7 @@ body:
     attributes:
       label: App version
       description: Shown under Help > About Jellykit Desktop (in the toolbar's Menu button), or on a Mac under Jellykit Desktop > About Jellykit Desktop.
-      placeholder: 1.5.0
+      placeholder: 1.5.1
     validations:
       required: true
   - type: dropdown
