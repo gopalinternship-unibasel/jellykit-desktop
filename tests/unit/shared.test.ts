@@ -237,10 +237,14 @@ describe('pages of the site that the app replaces', () => {
     // the top section with that section's grid, the offer of a slot with the owner's picture.
     for (const part of [
       'div:has(> a[data-sponsor-link])',
+      'section > div:has(a[data-sponsor-link])',
+      'section > div:has(a[rel~="sponsored" i])',
       'section > div:has(> div > a[data-sponsor-link])',
       'section > div:has(> div > div > a[data-sponsor-link])',
+      'a[data-support-link]',
       'div:has(> span > a[href^="https://x.com/" i])',
       'img[src*="/x-avatar." i]',
+      'div:has(> img[src*="/x-avatar." i])',
     ]) {
       expect(SITE_STYLE).toContain(part);
     }

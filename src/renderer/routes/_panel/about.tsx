@@ -33,7 +33,7 @@ function AboutPage() {
           The English offline copy comes from this repository’s releases on GitHub, and other languages and live updates come from {host}. The app around them adds the menus, the offline library, opening and saving files, and the question before a tool may use the camera, the microphone or the clipboard.
         </p>
         <p className="prose">
-          Full credit for the tools goes to {info.site.name} ({host}) and Abhinav, the owner of the site. New versions of this desktop app are published on GitHub.
+          Full credit for the tools goes to {info.site.name} ({host}). New versions of this desktop app are published on GitHub.
         </p>
         <div className="links">
           <Link to="/privacy" className="text-btn">

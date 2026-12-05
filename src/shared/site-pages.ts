@@ -169,8 +169,18 @@ const SPONSOR_BOX_ANY_LANGUAGE = 'section[aria-label]:has(> p + div > a[href^="h
  */
 const SPONSOR_LINK = 'a[data-sponsor-link]';
 const SPONSOR_HOLDERS = `div:has(> ${SPONSOR_LINK})`;
-const SPONSOR_COLUMNS = [`section > div:has(> div > ${SPONSOR_LINK})`, `section > div:has(> div > div > ${SPONSOR_LINK})`];
-const SPONSOR_GRIDS = [`section:has(> div > div > ${SPONSOR_LINK})`, `section:has(> div > div > div > ${SPONSOR_LINK})`];
+const SPONSOR_COLUMNS = [
+  `section > div:has(${SPONSOR_LINK})`,
+  `section > div:has(a[rel~="sponsored" i])`,
+  `section > div:has(> div > ${SPONSOR_LINK})`,
+  `section > div:has(> div > div > ${SPONSOR_LINK})`,
+];
+const SPONSOR_GRIDS = [
+  `section:has(> div ${SPONSOR_LINK})`,
+  `section:has(> div a[rel~="sponsored" i])`,
+  `section:has(> div > div > ${SPONSOR_LINK})`,
+  `section:has(> div > div > div > ${SPONSOR_LINK})`,
+];
 
 /**
  * A paragraph, list item or box that holds a link to a profile on X or Twitter, directly or in a
@@ -184,6 +194,7 @@ const PROFILE_LINKS = ['a[href^="https://x.com/" i]', 'a[href^="https://twitter.
 const PROFILE_PARTS = [
   ...PROFILE_LINKS.flatMap((link) => [`p:has(> ${link})`, `li:has(> ${link})`, `div:has(> span > ${link})`]),
   'img[src*="/x-avatar." i]',
+  'div:has(> img[src*="/x-avatar." i])',
 ].join(',\n');
 
 /**
@@ -228,8 +239,12 @@ export const SITE_STYLE = `
 a[href*="buymeacoffee.com" i],
 div:has(> a[href*="buymeacoffee.com" i]:only-child),
 div.grid:has(> div > a[href*="buymeacoffee.com" i]),
+a[data-support-link],
+div:has(> a[data-support-link]:only-child),
+div.grid:has(> div > a[data-support-link]),
 aside[aria-labelledby="support-popup-title" i],
 aside[role="dialog" i]:has(a[href*="buymeacoffee.com" i]),
+aside[role="dialog" i]:has(a[data-support-link]),
 a[href^="mailto:" i][href*="subject=Jellykit" i],
 p:has(> a[href^="mailto:" i][href*="subject=Jellykit" i]),
 a[data-sponsor-link],
