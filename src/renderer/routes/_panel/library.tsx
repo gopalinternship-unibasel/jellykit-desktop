@@ -27,7 +27,10 @@ function headline(status: LibraryStatus): { title: string; detail: string } {
       if (p.phase === 'pack') {
         return {
           title: task?.kind === 'update' || task?.kind === 'language' ? 'Updating the saved copy' : 'Saving the English pages',
-          detail: `Downloading the English pages from GitHub: ${formatBytes(p.done)} of ${formatBytes(p.total)}. You can keep using the tools meanwhile.`,
+          detail:
+            p.total > 0
+              ? `Downloading the English pages from GitHub: ${formatBytes(p.done)} of ${formatBytes(p.total)}. You can keep using the tools meanwhile.`
+              : 'Checking GitHub for the English pages…',
         };
       }
       const counted = `${formatCount(p.done)} of ${formatCount(p.total)} files so far`;
@@ -262,7 +265,7 @@ function Languages({ status, disabled, onAdd, onRemove }: { status: LibraryStatu
                 <span className="langs__state"> · {state}</span>
               </span>
               {code === 'en' ? null : saved ? (
-                <button type="button" className="btn btn--small" disabled={saving !== null} onClick={() => onRemove(code)} aria-label={`Remove the ${name} pages`}>
+                <button type="button" className="btn btn--small" disabled={status.progress.running} onClick={() => onRemove(code)} aria-label={`Remove the ${name} pages`}>
                   Remove
                 </button>
               ) : (

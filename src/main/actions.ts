@@ -37,6 +37,7 @@ export class Actions {
   /** The download task in progress (English pack, a language, an update), if any. */
   private taskRunning: Promise<void> | null = null;
   private cancelTask = false;
+  private taskAbort: AbortController | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
   /** Languages asked for while a task ran. */
   private readonly queued = new Set<string>();
@@ -84,7 +85,9 @@ export class Actions {
   /** Stops the running download (or the download of the English pack). */
   cancelSync(): void {
     this.cancelTask = true;
+    for (const language of this.queued) this.noticedLanguages.delete(language);
     this.queued.clear();
+    this.taskAbort?.abort();
     this.ctx.library.cancel();
     this.publishStatus(true);
   }
@@ -196,18 +199,32 @@ export class Actions {
       return this.taskRunning;
     }
     this.cancelTask = false;
-    const run = this.bringUpToDate(opts)
+    const abort = new AbortController();
+    this.taskAbort = abort;
+    const run = this.bringUpToDate(opts, abort.signal)
       .catch((error: unknown) => {
-        this.ctx.library.showFailure(error instanceof Error ? error.message : String(error));
+        if (this.cancelTask) this.cancelled();
+        else this.ctx.library.showFailure(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
+        if (this.taskAbort === abort) this.taskAbort = null;
         this.ctx.libraryTask = null;
         this.taskRunning = null;
         this.publishStatus(true);
         const meta = this.ctx.store.meta;
-        const next = [...this.queued].find((l) => !(meta.complete && meta.languages.includes(l)));
-        this.queued.clear();
-        if (next && !this.cancelTask) void this.runTask({ user: false, addLanguage: next });
+        for (const l of [...this.queued]) {
+          if (meta.complete && meta.languages.includes(l)) this.queued.delete(l);
+        }
+        if (this.cancelTask || this.ctx.library.progress.phase === 'error') {
+          for (const l of this.queued) this.noticedLanguages.delete(l);
+          this.queued.clear();
+          return;
+        }
+        const [next] = this.queued;
+        if (next) {
+          this.queued.delete(next);
+          void this.runTask({ user: false, addLanguage: next });
+        }
       });
     this.taskRunning = run;
     return run;
@@ -240,7 +257,7 @@ export class Actions {
    *    asks for meanwhile, or a pack that has not caught up for two days, makes the app take
    *    everything from the site.
    */
-  private async bringUpToDate(opts: TaskOptions): Promise<void> {
+  private async bringUpToDate(opts: TaskOptions, signal: AbortSignal): Promise<void> {
     const { ctx } = this;
     if (ctx.workOffline() || !ctx.isOnline()) {
       if (opts.user) {
@@ -262,6 +279,7 @@ export class Actions {
     } catch {
       // The site cannot be reached. The English pack may still come from GitHub.
     }
+    if (this.cancelTask) return;
     const meta = ctx.store.meta;
     const haveEnglish = meta.complete && meta.languages.includes(ENGLISH);
     const saved = haveEnglish ? meta.languages : [ENGLISH];
@@ -285,11 +303,12 @@ export class Actions {
     }
 
     ctx.libraryTask = { kind: haveEnglish ? (add ? 'language' : 'update') : 'english', language: add };
+    ctx.library.showPreparation({ done: 0, total: 0, bytes: 0, current: null });
     this.publishStatus(true);
     let manifest: PackManifest | null = null;
     let packError = '';
     try {
-      manifest = await this.packs.manifest();
+      manifest = await this.packs.manifest(signal);
     } catch (error) {
       packError = error instanceof Error ? error.message : String(error);
     }
@@ -307,7 +326,7 @@ export class Actions {
         return;
       }
       const together = add !== null && packIsCurrent;
-      const pack = await this.fetchPack(manifest);
+      const pack = await this.fetchPack(manifest, signal);
       if (!pack) return;
       await this.runLibrary({ languages: together ? languages : [ENGLISH], pack, force: opts.force === true }, ctx.libraryTask);
       if (add && !together) this.queued.add(add);
@@ -315,7 +334,7 @@ export class Actions {
     }
 
     if (manifest && packIsCurrent && manifest.buildId !== meta.buildId) {
-      const pack = await this.fetchPack(manifest);
+      const pack = await this.fetchPack(manifest, signal);
       if (!pack) return;
       await this.runLibrary({ languages, pack, force: opts.force === true }, ctx.libraryTask);
       return;
@@ -328,6 +347,7 @@ export class Actions {
       await this.runLibrary({ languages, force: opts.force === true }, ctx.libraryTask);
       return;
     }
+    ctx.library.showPreparation(null);
     ctx.waitingForPack = true;
     if (opts.user) {
       this.toast('info', 'The site has a newer version. The saved copy is updated as soon as the English pages for it are on GitHub, usually within the hour.');
@@ -336,11 +356,16 @@ export class Actions {
   }
 
   /** Downloads the English pack, showing its progress. Null when it failed or was stopped. */
-  private async fetchPack(manifest: PackManifest): Promise<SitePack | null> {
+  private async fetchPack(manifest: PackManifest, signal: AbortSignal): Promise<SitePack | null> {
     const library = this.ctx.library;
     library.showPreparation({ done: 0, total: manifest.size, bytes: 0, current: manifest.file });
     try {
-      const pack = await this.packs.download(manifest, (n) => library.showPreparation({ done: n, total: manifest.size, bytes: n, current: manifest.file }), () => this.cancelTask);
+      const pack = await this.packs.download(
+        manifest,
+        (n) => library.showPreparation({ done: n, total: manifest.size, bytes: n, current: manifest.file }),
+        () => this.cancelTask,
+        signal,
+      );
       if (this.cancelTask) return this.cancelled();
       return pack;
     } catch (error) {
@@ -360,7 +385,10 @@ export class Actions {
 
   /** Runs the download and tells the user how it ended. */
   private async runLibrary(run: RunOptions, task: LibraryTask): Promise<void> {
-    if (this.cancelTask) return;
+    if (this.cancelTask) {
+      this.cancelled();
+      return;
+    }
     await this.ctx.library.run(run);
     this.publishStatus(true);
     const p = this.ctx.library.progress;
