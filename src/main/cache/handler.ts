@@ -1,4 +1,5 @@
 import { SITE_HOST } from '../../shared/constants';
+import { languageOfPath } from '../../shared/site-pages';
 import { cacheKeyFor, classifyKey } from '../../shared/urlkey';
 import { replayHeaders, type SiteFetcher } from './fetcher';
 import type { CacheStore, Entry, Shelf } from './store';
@@ -124,7 +125,9 @@ export function createSiteHandler(opts: HandlerOptions): (request: Request) => P
 
   function unavailable(request: Request, key: string): Response {
     if (wantsDocument(request)) {
-      return new Response(offlinePageHtml(key, network.workOffline()), {
+      const code = languageOfPath(key);
+      const saved = store.meta.complete && store.meta.languages.includes(code);
+      return new Response(offlinePageHtml(key, network.workOffline(), process.platform, { code, saved }), {
         status: 503,
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-shell-cache': 'offline' },
       });

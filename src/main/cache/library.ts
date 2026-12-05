@@ -1,9 +1,11 @@
 import { SITE_ORIGIN } from '../../shared/constants';
 import { ROUTE_PAYLOAD_FILES, documentBuildId, extractPageLinks, extractRefs, parseRouteTree, parseSitemap } from '../../shared/refs';
+import { ENGLISH, languageOfPath, sortLanguages } from '../../shared/site-pages';
 import type { SyncProgress } from '../../shared/types';
 import { cacheKeyFor, classifyKey, isDocumentKey, routeOfKey } from '../../shared/urlkey';
-import type { SiteFetcher } from './fetcher';
-import type { CacheStore } from './store';
+import type { FetchOutcome, SiteFetcher } from './fetcher';
+import type { SitePack } from './pack';
+import { languageOfKey, type CacheStore } from './store';
 
 /**
  * Keys the saved copy cannot work without, so a non-200 or failed answer for one of them makes
@@ -50,6 +52,28 @@ export interface LibraryOptions {
   retryDelayMs?: number;
 }
 
+export interface RunOptions {
+  /** Download every file again, without asking the site whether saved ones are still current. */
+  force?: boolean;
+  /**
+   * The languages the saved copy is to hold after this run: 'en' for the pages at the root,
+   * the two-letter folder of each other language. Pages of other languages are not downloaded,
+   * and those already saved are removed when the run finishes. Leave it out for every
+   * language the site offers.
+   */
+  languages?: readonly string[];
+  /**
+   * The English pack from GitHub. Files it holds are taken from it instead of the site; the
+   * site is asked only for the files it does not hold.
+   */
+  pack?: SitePack | null;
+  /**
+   * Languages whose saved pages are taken as they are, without asking the site. Only for
+   * languages saved from the build the site runs now, when another language is added.
+   */
+  reuse?: readonly string[];
+}
+
 const idleProgress = (): SyncProgress => ({
   running: false,
   phase: 'idle',
@@ -61,11 +85,13 @@ const idleProgress = (): SyncProgress => ({
   startedAt: null,
   finishedAt: null,
   error: null,
+  fromPack: 0,
+  fromSite: 0,
 });
 
 /**
- * Downloads the whole site into the store: every page from the sitemap, each page's route
- * payloads, and the transitive closure of files those reference.
+ * Downloads the site, or the pages of some of its languages, into the store: every page from
+ * the sitemap, each page's route payloads, and the transitive closure of files those reference.
  */
 export class LibrarySync {
   private progressValue: SyncProgress = idleProgress();
@@ -100,6 +126,21 @@ export class LibrarySync {
     this.opts.onProgress?.(this.progressValue);
   }
 
+  /**
+   * Shows a step that comes before the download itself (fetching the English pack): the
+   * progress runs from `done` to `total` bytes. Ignored while a download runs.
+   */
+  showPreparation(patch: Partial<SyncProgress> | null): void {
+    if (this.running) return;
+    this.update(patch ? { ...idleProgress(), running: true, phase: 'pack', ...patch } : { ...idleProgress() });
+  }
+
+  /** Records that a step before the download failed (for example the pack could not be fetched). */
+  showFailure(error: string): void {
+    if (this.running) return;
+    this.update({ ...idleProgress(), phase: 'error', finishedAt: this.now(), error });
+  }
+
   /** Asks a running download to stop. Safe to call at any time and more than once. */
   cancel(): void {
     if (this.running) this.cancelled = true;
@@ -117,10 +158,10 @@ export class LibrarySync {
   }
 
   /** Starts a download, or returns the one already running. */
-  run(opts: { force: boolean } = { force: false }): Promise<void> {
+  run(opts: RunOptions = {}): Promise<void> {
     if (this.running) return this.running;
     this.cancelled = false;
-    this.running = this.runOnce(opts.force, 0).finally(() => {
+    this.running = this.runOnce(opts, 0).finally(() => {
       this.running = null;
     });
     return this.running;
@@ -150,22 +191,36 @@ export class LibrarySync {
    * collected, including answers to the site window: a window request can store or stage a
    * file of another build after this pass has fetched that key.
    */
-  private async runOnce(force: boolean, rerun: number): Promise<void> {
+  private async runOnce(opts: RunOptions, rerun: number): Promise<void> {
     const observed = new Set<string>();
-    const stopObserving = this.fetcher.observeBuilds((b) => observed.add(b));
+    // A run that installs the English pack does not watch the window: the pack may be a build
+    // behind the site, and the window keeps showing the site meanwhile. The pages the window
+    // stores during that run are of the site's build, each with the files it needs.
+    const stopObserving = opts.pack ? () => undefined : this.fetcher.observeBuilds((b) => observed.add(b));
     try {
-      return await this.runPass(force, rerun, observed);
+      return await this.runPass(opts, rerun, observed);
     } finally {
       stopObserving();
     }
   }
 
-  private async runPass(force: boolean, rerun: number, observed: Set<string>): Promise<void> {
+  private async runPass(opts: RunOptions, rerun: number, observed: Set<string>): Promise<void> {
+    const force = opts.force === true;
+    const pack = opts.pack ?? null;
+    const languages = opts.languages ? new Set(opts.languages) : null;
+    const reuse = new Set(opts.reuse ?? []);
+    /** Whether a key belongs to the languages of this run (shared files always do). */
+    const wanted = (key: string) => {
+      const lang = languageOfKey(key);
+      return lang === null || languages === null || languages.has(lang);
+    };
     const startedAt = this.now();
     this.update({ ...idleProgress(), running: true, phase: 'listing', startedAt });
     // A complete saved copy stays untouched until this run has everything of the new build:
     // the store stages changed pages (see CacheStore) and they are committed at the end.
     const hadSnapshot = this.store.meta.complete && this.store.meta.buildId !== null;
+    let fromPack = 0;
+    let fromSite = 0;
 
     const seen = new Set<string>();
     const queue: string[] = [];
@@ -194,18 +249,33 @@ export class LibrarySync {
     let failed = 0;
 
     const enqueue = (key: string) => {
-      if (seen.has(key)) return;
+      if (seen.has(key) || !wanted(key)) return;
       seen.add(key);
       queue.push(key);
     };
 
+    /** Gets a key from the pack when it holds it, otherwise from the site. */
+    const fetchKey = async (key: string, conditional: boolean): Promise<FetchOutcome> => {
+      const answer = pack?.answer(key);
+      if (answer) {
+        fromPack++;
+        return this.fetcher.storeAnswer(key, answer);
+      }
+      fromSite++;
+      return this.fetchWithRetry(key, conditional);
+    };
+
     let routes: string[];
+    let siteLanguages: string[];
     try {
-      const outcome = await this.fetchWithRetry('/sitemap.xml', false);
+      const outcome = await fetchKey('/sitemap.xml', false);
       if (outcome.kind !== 'stored' || outcome.entry.s !== 200) throw new Error('The site map could not be read');
       seen.add('/sitemap.xml');
-      routes = parseSitemap(outcome.body.toString('utf8'));
-      if (routes.length === 0) throw new Error('The site map lists no pages');
+      const listed = parseSitemap(outcome.body.toString('utf8'));
+      if (listed.length === 0) throw new Error('The site map lists no pages');
+      siteLanguages = sortLanguages(listed.map((r) => languageOfPath(r)));
+      routes = listed.filter((r) => wanted(r));
+      if (routes.length === 0) throw new Error('The site map lists no pages in the chosen languages');
     } catch (e) {
       this.update({
         running: false,
@@ -215,10 +285,10 @@ export class LibrarySync {
       });
       return;
     }
-    for (const r of EXTRA_ROUTES) if (!routes.includes(r)) routes.push(r);
+    for (const r of EXTRA_ROUTES) if (wanted(r) && !routes.includes(r)) routes.push(r);
     for (const r of routes) enqueue(r);
     for (const f of SEED_FILES) enqueue(f);
-    this.update({ phase: 'downloading', total: seen.size, done: 1 });
+    this.update({ phase: 'downloading', total: seen.size, done: 1, fromPack, fromSite });
     done = 1;
 
     const scan = (key: string, contentType: string, body: Buffer) => {
@@ -229,7 +299,7 @@ export class LibrarySync {
         if (linked.has(key) && !routes.includes(key)) routes.push(key);
         // The sitemap can leave pages out (seen on 2 Dec 2026: a new /career/ page).
         for (const link of extractPageLinks(text)) {
-          if (seen.has(link)) continue;
+          if (seen.has(link) || !wanted(link)) continue;
           linked.add(link);
           enqueue(link);
         }
@@ -262,7 +332,25 @@ export class LibrarySync {
           return;
         }
       }
-      const outcome = await this.fetchWithRetry(key, !force);
+      const lang = languageOfKey(key);
+      if (cached && (lang === null ? reuse.size > 0 : reuse.has(lang))) {
+        // A page of a language that is saved from the site's current build, or a shared file
+        // saved with it: taken as it is.
+        const hit = await this.store.read(key);
+        if (hit) {
+          if (hit.entry.s >= 300 && hit.entry.s < 400) {
+            const target = redirectTarget(hit.entry.loc);
+            if (target) enqueue(target);
+            if (isRequiredKey(key) && !fromLink(key)) {
+              if (target) redirects.push([key, target]);
+              else noteMissing(key);
+            }
+          } else if (hit.entry.s === 200) scan(key, hit.entry.t, hit.body);
+          else if (isRequiredKey(key) && !fromLink(key)) noteMissing(key);
+          return;
+        }
+      }
+      const outcome = await fetchKey(key, !force);
       if (outcome.kind === 'stored') {
         bytes += outcome.body.length;
         if (outcome.entry.s === 200) scan(key, outcome.entry.t, outcome.body);
@@ -299,7 +387,7 @@ export class LibrarySync {
         const t = this.now();
         if (t - lastEmit > 120) {
           lastEmit = t;
-          this.update({ done, total: seen.size, bytes, failed, current: key });
+          this.update({ done, total: seen.size, bytes, failed, current: key, fromPack, fromSite });
         }
       }
     };
@@ -311,13 +399,13 @@ export class LibrarySync {
     }
 
     if (this.cancelled) {
-      this.update({ running: false, phase: 'cancelled', done, total: seen.size, bytes, failed, current: null, finishedAt: this.now() });
+      this.update({ running: false, phase: 'cancelled', done, total: seen.size, bytes, failed, current: null, finishedAt: this.now(), fromPack, fromSite });
       // Bodies of replaced files are otherwise only removed at the end of a finished run.
       if (await this.store.flush()) await this.store.gc();
       return;
     }
 
-    this.update({ phase: 'finishing', done, total: seen.size, bytes, failed, current: null });
+    this.update({ phase: 'finishing', done, total: seen.size, bytes, failed, current: null, fromPack, fromSite });
 
     // A required key that redirected is only saved if its target is.
     for (const [from, to] of redirects) {
@@ -333,7 +421,7 @@ export class LibrarySync {
 
     if (mixedBuilds && rerun < 1) {
       // The site was redeployed while we were downloading; go round once more.
-      return this.runOnce(force, rerun + 1);
+      return this.runOnce(opts, rerun + 1);
     }
 
     const complete = failed === 0 && missingCount === 0 && !mixedBuilds;
@@ -359,13 +447,36 @@ export class LibrarySync {
         if (newBuild && key.startsWith('/_next/static/') && entry.at < keepStaticSince) this.store.delete(key);
         else if (route !== null && !routeSet.has(route) && entry.at < startedAt) this.store.delete(key);
       }
-      this.store.setMeta({ buildId, liveBuildId: buildId ?? this.store.meta.liveBuildId, liveSince: null, syncedAt: this.now(), complete: true, routes, missing: [] });
+      const saved = sortLanguages(routes.map((r) => languageOfPath(r)));
+      const previous = this.store.meta;
+      // English came from the pack, was kept as it was, or came from the site.
+      const englishFrom = !saved.includes(ENGLISH)
+        ? null
+        : pack && pack.has('/')
+          ? 'github'
+          : reuse.has(ENGLISH) && previous.languages.includes(ENGLISH)
+            ? previous.englishFrom
+            : 'site';
+      // The site's own build is the live one; a pack a build behind it does not change that.
+      const live = pack && previous.liveBuildId !== null && previous.liveBuildId !== buildId ? previous.liveBuildId : (buildId ?? previous.liveBuildId);
+      this.store.setMeta({
+        buildId,
+        liveBuildId: live,
+        liveSince: live !== buildId ? (previous.liveSince ?? this.now()) : null,
+        syncedAt: this.now(),
+        complete: true,
+        routes,
+        missing: [],
+        languages: saved,
+        siteLanguages,
+        englishFrom,
+      });
     } else if (hadSnapshot) {
       // The update did not finish. The saved copy was not touched and is still complete, so
       // its description stays as it is; only the failure is recorded.
-      this.store.setMeta({ missing: missing.slice(0, 50) });
+      this.store.setMeta({ missing: missing.slice(0, 50), siteLanguages });
     } else {
-      this.store.setMeta({ liveBuildId: buildId ?? this.store.meta.liveBuildId, syncedAt: this.now(), complete: false, routes, missing: missing.slice(0, 50) });
+      this.store.setMeta({ liveBuildId: buildId ?? this.store.meta.liveBuildId, syncedAt: this.now(), complete: false, routes, missing: missing.slice(0, 50), siteLanguages });
     }
     // Write the index before unreferenced bodies are deleted, so a crash in between cannot
     // leave an index on disk that points at files which are gone. If the write failed, the
@@ -384,6 +495,8 @@ export class LibrarySync {
       current: null,
       finishedAt: this.now(),
       error: complete ? null : problem,
+      fromPack,
+      fromSite,
     });
   }
 

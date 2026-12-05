@@ -5,47 +5,63 @@ import type { LibraryStatus } from '../../../shared/types';
 import { ActionError, LoadError } from '../../components/Problems';
 import { ShelfMap } from '../../components/ShelfMap';
 import { ToolsTable } from '../../components/ToolsTable';
+import { languageName, sortLanguages } from '../../../shared/site-pages';
 import { formatBytes, formatCount, formatWhen, libraryState, missingSummary, progressPercent, syncErrorNotice } from '../../lib/format';
 import { queries, shell } from '../../lib/shell';
 import { useAction } from '../../lib/use-action';
 
 export const Route = createFileRoute('/_panel/library')({ component: LibraryPage });
 
+/** "English", "English and German", "English, German and French". */
+const listFormat = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+const namesOf = (codes: string[]) => listFormat.format(codes.map((c) => languageName(c)));
+
 function headline(status: LibraryStatus): { title: string; detail: string } {
   const state = libraryState(status);
   const pages = `${formatCount(status.routesCached)} of ${formatCount(status.routesTotal)} pages`;
+  const p = status.progress;
   switch (state) {
-    case 'downloading':
+    case 'downloading': {
+      const task = status.task;
+      const name = task?.language ? languageName(task.language) : '';
+      if (p.phase === 'pack') {
+        return {
+          title: task?.kind === 'update' || task?.kind === 'language' ? 'Updating the saved copy' : 'Saving the English pages',
+          detail: `Downloading the English pages from GitHub: ${formatBytes(p.done)} of ${formatBytes(p.total)}. You can keep using the tools meanwhile.`,
+        };
+      }
+      const counted = `${formatCount(p.done)} of ${formatCount(p.total)} files so far`;
+      if (task?.kind === 'english') return { title: 'Saving the English pages', detail: `${counted}. You can keep using the tools meanwhile.` };
+      if (task?.kind === 'language' && status.complete) {
+        return { title: `Saving the ${name} pages`, detail: `${counted}, ${formatBytes(p.bytes)} downloaded from the site. The saved pages keep working meanwhile.` };
+      }
       // With a complete copy already saved this is an update: the saved copy stays in use,
       // untouched, until every file of the new version is on disk.
       return status.complete
-        ? {
-            title: 'Updating the saved copy',
-            detail: `${formatCount(status.progress.done)} of ${formatCount(status.progress.total)} files checked, ${formatBytes(status.progress.bytes)} downloaded. The copy you have keeps working until the new version is complete.`,
-          }
-        : {
-            title: 'Saving the site to this computer',
-            detail: `${formatCount(status.progress.done)} of ${formatCount(status.progress.total)} files so far, ${formatBytes(status.progress.bytes)} downloaded. You can keep using the tools meanwhile.`,
-          };
+        ? { title: 'Updating the saved copy', detail: `${counted}, ${formatBytes(p.bytes)} downloaded. The copy you have keeps working until the new version is complete.` }
+        : { title: 'Saving pages to this computer', detail: `${counted}, ${formatBytes(p.bytes)} downloaded. You can keep using the tools meanwhile.` };
+    }
     case 'ready':
       return {
-        title: `All ${formatCount(status.routesTotal)} pages are saved on this computer`,
-        detail: 'Every tool opens and works without a connection.',
+        title: `${namesOf(status.languages)} ${status.languages.length === 1 ? 'is' : 'are'} saved on this computer`,
+        detail: `${formatCount(status.routesTotal)} pages work without a connection.`,
       };
     case 'update':
       return {
         title: 'The site has changed since it was saved',
-        detail: 'The saved copy still works offline. Update it to get the new version of the tools.',
+        detail: status.waitingForPack
+          ? 'The saved copy still works offline. It is updated when the English pages of the new version are on GitHub, usually within the hour.'
+          : 'The saved copy still works offline. Update it to get the new version of the tools.',
       };
     case 'partial':
       return {
         title: `${pages} are saved`,
-        detail: 'The pages that are missing need a connection. Save everything to use all tools offline.',
+        detail: 'The pages that are missing need a connection. Save the English pages to use the tools offline.',
       };
     default:
       return {
         title: 'Nothing is saved for offline use yet',
-        detail: 'Save the whole site once, about 20 MB of disk space, and every tool works without a connection.',
+        detail: 'Save the English pages once, and they work without a connection. They come from the app’s GitHub page. Other languages can be added below.',
       };
   }
 }
@@ -121,7 +137,7 @@ function LibraryPage() {
               aria-describedby={reason ? 'library-blocked' : undefined}
               onClick={() => run(() => shell.invoke('library:sync', { force: false }))}
             >
-              {state === 'ready' ? 'Check for a newer version' : state === 'update' ? 'Update the saved copy' : state === 'partial' ? 'Save the rest' : 'Save everything for offline use'}
+              {state === 'ready' ? 'Check for a newer version' : state === 'update' ? 'Update the saved copy' : 'Save the English pages'}
             </button>
           )}
           {!running && status.files > 0 ? (
@@ -148,12 +164,16 @@ function LibraryPage() {
             <dt>Site version</dt>
             <dd title={status.buildId ?? undefined}>{status.buildId ? status.buildId.slice(0, 8) : 'Not saved'}</dd>
           </div>
+          <div>
+            <dt>English pages from</dt>
+            <dd>{status.englishFrom === 'github' ? 'GitHub' : status.englishFrom === 'site' ? 'The site' : 'Not saved'}</dd>
+          </div>
         </dl>
 
         <div className="switches">
           <label className="check">
             <input type="checkbox" checked={status.autoSync} onChange={(e) => run(() => shell.invoke('settings:set', { offline: { autoSync: e.target.checked } }))} />
-            <span>Keep the saved copy up to date automatically</span>
+            <span>Save and update automatically: the English pages, new versions, and a language when you open its pages</span>
           </label>
           <label className="check">
             <input type="checkbox" checked={status.workOffline} onChange={(e) => run(() => shell.invoke('settings:set', { offline: { workOffline: e.target.checked } }))} />
@@ -172,6 +192,8 @@ function LibraryPage() {
           </details>
         ) : null}
       </section>
+
+      <Languages status={status} disabled={blocked || running} onAdd={(code) => run(() => shell.invoke('library:addLanguage', code))} onRemove={(code) => run(() => shell.invoke('library:removeLanguage', code))} />
 
       <section aria-labelledby="map-title">
         <h2 id="map-title" className="section-title">
@@ -205,4 +227,62 @@ function LibraryPage() {
       ) : null}
     </div>
   );
+}
+
+/** The site's languages, each with its state and a button to save or remove it. */
+function Languages({ status, disabled, onAdd, onRemove }: { status: LibraryStatus; disabled: boolean; onAdd: (code: string) => void; onRemove: (code: string) => void }) {
+  const codes = sortLanguages(['en', ...status.siteLanguages, ...status.languages]);
+  const saving = status.progress.running ? (status.task?.kind === 'english' ? 'en' : status.task?.language) : null;
+  return (
+    <section aria-labelledby="languages-title">
+      <h2 id="languages-title" className="section-title">
+        Languages
+      </h2>
+      <p className="map-note">
+        The English pages come from the app’s GitHub page. Other languages come from the site, when you save them here or open their pages while
+        online with automatic saving on.
+      </p>
+      <ul className="langs">
+        {codes.map((code) => {
+          const name = languageName(code);
+          const own = nativeName(code);
+          const saved = status.languages.includes(code);
+          const state =
+            saving === code ? 'Saving…' : saved ? (code === 'en' ? (status.englishFrom === 'github' ? 'Saved, from GitHub' : 'Saved, from the site') : 'Saved') : 'Not saved';
+          return (
+            <li key={code} className="row">
+              <span>
+                <strong lang="en">{name}</strong>
+                {own && own !== name ? (
+                  <span className="langs__own" lang={code}>
+                    {' '}
+                    {own}
+                  </span>
+                ) : null}
+                <span className="langs__state"> · {state}</span>
+              </span>
+              {code === 'en' ? null : saved ? (
+                <button type="button" className="btn btn--small" disabled={saving !== null} onClick={() => onRemove(code)} aria-label={`Remove the ${name} pages`}>
+                  Remove
+                </button>
+              ) : (
+                <button type="button" className="btn btn--small" disabled={disabled} onClick={() => onAdd(code)} aria-label={`Save the ${name} pages`}>
+                  Save
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** The language's name in that language ("Deutsch" for de), or null. */
+function nativeName(code: string): string | null {
+  try {
+    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? null;
+  } catch {
+    return null;
+  }
 }

@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { launch, shellPage, sitePage, sleep } from './harness.mjs';
+import { languageFolderOf } from './languages.mjs';
 
 const profile = path.resolve(process.argv[2] ?? '.e2e/profile-look');
 const resultFile = path.resolve(process.argv[3] ?? '.e2e/offline-routes.json');
@@ -18,7 +19,11 @@ const index = JSON.parse(readFileSync(path.join(profile, 'offline-library', 'ind
 // Contact and Privacy are answered by pages of the app, and the Career page with anything
 // below it is left out, in English and in the site's other languages (src/shared/site-pages.ts);
 // none of them is shown.
-const notShown = (route) => route === '/contact/' || route === '/privacy/' || /^\/(?:(?:zh|ja|es|fr|de|hi|ar)\/)?career\//.test(route);
+const notShown = (route) => {
+  const folder = languageFolderOf(route);
+  const rest = folder ? route.slice(folder.length + 1) : route;
+  return rest === '/contact/' || rest === '/privacy/' || rest.startsWith('/career/');
+};
 let routes = index.meta.routes.filter((r) => !notShown(r));
 if (only) routes = routes.filter((r) => r === only);
 routes = routes.slice(0, limit);

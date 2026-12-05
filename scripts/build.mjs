@@ -3,31 +3,17 @@
 //   node scripts/build.mjs            everything
 //   node scripts/build.mjs --no-ui    skip the interface (vite) build; the notices are then left as they are
 import { build } from 'esbuild';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pdfjsFileList } from './pdfjs-files.mjs';
 import { bundledFilesPlugin, esbuildHelperFiles, esbuildInputs, writeThirdPartyNotices } from './third-party-notices.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const skipUi = process.argv.includes('--no-ui');
 
-// pdf.js loads character maps, fonts and decoders by a name it computes at run time, so the
-// offline library cannot discover them by reading the site's code. The list comes from the
-// same pdf.js version the site ships.
-function pdfjsFileList() {
-  const base = path.join(root, 'node_modules', 'pdfjs-dist');
-  const out = [];
-  for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
-    for (const name of readdirSync(path.join(base, dir)).sort()) {
-      if (/^LICENSE/i.test(name)) continue;
-      out.push(`${dir}/${name}`);
-    }
-  }
-  return out;
-}
-
 mkdirSync(path.join(root, 'src', 'generated'), { recursive: true });
-const pdfFiles = pdfjsFileList();
+const pdfFiles = pdfjsFileList(root);
 writeFileSync(path.join(root, 'src', 'generated', 'pdfjs-files.json'), JSON.stringify(pdfFiles, null, 1) + '\n');
 console.log(`pdf.js file list: ${pdfFiles.length} files`);
 

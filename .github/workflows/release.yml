@@ -16,11 +16,13 @@
 #            and a removal are checked there.
 #
 # The smoke test (tests/e2e/release-smoke.mjs) starts the packaged app with a fresh profile,
-# loads the site, and on one package per system also downloads the whole offline library
-# once and opens pages again with the network cut. Its screenshots, logs and summary are kept as
-# workflow artifacts ("smoke-..."). The app's profile is left out of them: it holds a saved copy
-# of the site and the browser's caches; the test keeps a copy of the app's fault log (errors.log)
-# next to the summary instead.
+# loads the site, and on one package per system also saves the English pages from the English
+# pack on GitHub, as on a user's first start, and opens pages again with the network cut. The
+# pack is on the release "offline-pack", which .github/workflows/offline-pack.yml keeps up to
+# date; that workflow has to have run once before the first tag with this test.
+# The smoke test's screenshots, logs and summary are kept as workflow artifacts ("smoke-...").
+# The app's profile is left out of them: it holds a saved copy of the site and the browser's
+# caches; the test keeps a copy of the app's fault log (errors.log) next to the summary instead.
 #
 # Each smoke step has a time limit a little above the test's own (the download limit given with
 # --timeout-min plus 20 minutes, or 20 minutes without the download), so that the test ends a

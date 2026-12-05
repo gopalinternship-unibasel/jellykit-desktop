@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Download, FolderOpen, House, Menu, RotateCw, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { desktopOs, isMac, keyLabel, withShortcut } from '../../shared/platform';
+import { languageName } from '../../shared/site-pages';
 import type { LibraryStatus, Toast } from '../../shared/types';
 import { libraryState, progressPercent } from '../lib/format';
 import { queries, shell } from '../lib/shell';
@@ -13,25 +14,40 @@ export const Route = createFileRoute('/toolbar')({ component: Toolbar });
 function statusLabel(status: LibraryStatus): { text: string; tone: 'saved' | 'live' | 'none' | 'bad'; hint: string } {
   const state = libraryState(status);
   if (state === 'downloading') {
-    return status.complete
-      ? { text: `Updating saved copy, ${progressPercent(status)}%`, tone: 'live', hint: 'A newer version of the site is being saved. The copy you have keeps working meanwhile.' }
-      : { text: `Saving for offline, ${progressPercent(status)}%`, tone: 'live', hint: 'The site is being saved to this computer.' };
+    const percent = progressPercent(status);
+    const task = status.task;
+    if (task?.kind === 'language' && task.language && status.complete) {
+      return { text: `Saving ${languageName(task.language)}, ${percent}%`, tone: 'live', hint: `The ${languageName(task.language)} pages are being saved from the site.` };
+    }
+    if (status.complete) return { text: `Updating saved copy, ${percent}%`, tone: 'live', hint: 'A newer version of the site is being saved. The copy you have keeps working meanwhile.' };
+    return {
+      text: `Saving for offline, ${percent}%`,
+      tone: 'live',
+      hint: status.progress.phase === 'pack' ? 'The English pages are being downloaded from GitHub.' : 'The English pages are being saved to this computer.',
+    };
   }
   const usable = state === 'ready' || state === 'update';
+  const saved = status.languages.map((l) => languageName(l)).join(', ');
   if (status.workOffline) {
     return usable
-      ? { text: 'Working offline', tone: 'saved', hint: 'Every tool is served from this computer.' }
-      : { text: 'Working offline, library incomplete', tone: 'bad', hint: 'Some pages are not saved yet. Turn off “Work offline” to load them.' };
+      ? { text: 'Working offline', tone: 'saved', hint: `Saved pages (${saved}) are served from this computer.` }
+      : { text: 'Working offline, nothing saved', tone: 'bad', hint: 'The pages are not saved yet. Turn off “Work offline” to load them.' };
   }
   if (!status.online) {
     return usable
-      ? { text: 'No connection, tools still work', tone: 'saved', hint: 'Every tool is served from this computer.' }
+      ? { text: 'No connection, saved pages work', tone: 'saved', hint: `Saved pages (${saved}) are served from this computer.` }
       : { text: 'No connection', tone: 'bad', hint: 'Only pages you have already opened are available.' };
   }
-  if (state === 'ready') return { text: 'Saved for offline', tone: 'saved', hint: 'Every tool works without a connection.' };
-  if (state === 'update') return { text: 'Update available', tone: 'live', hint: 'The site has changed since it was saved.' };
-  if (state === 'partial') return { text: 'Partly saved for offline', tone: 'none', hint: 'Open the offline library to save the rest.' };
-  return { text: 'Not saved for offline', tone: 'none', hint: 'Open the offline library to save every tool to this computer.' };
+  if (state === 'ready') return { text: 'Saved for offline', tone: 'saved', hint: `Saved pages (${saved}) work without a connection.` };
+  if (state === 'update') {
+    return {
+      text: 'Update available',
+      tone: 'live',
+      hint: status.waitingForPack ? 'The site has changed. The saved copy is updated when GitHub has the new English pages.' : 'The site has changed since it was saved.',
+    };
+  }
+  if (state === 'partial') return { text: 'Partly saved for offline', tone: 'none', hint: 'Open the offline library to save the English pages.' };
+  return { text: 'Not saved for offline', tone: 'none', hint: 'Open the offline library to save the English pages.' };
 }
 
 function Toolbar() {
@@ -124,6 +140,7 @@ function Toolbar() {
         if (!ok) failed();
       }, failed);
     } else if (action.command === 'panel:library') void shell.invoke('app:openPanel', 'library');
+    else if (action.command === 'library:addLanguage' && action.arg) void shell.invoke('library:addLanguage', action.arg);
     else if (action.command === 'panel:downloads') void shell.invoke('app:openPanel', 'downloads');
   };
 

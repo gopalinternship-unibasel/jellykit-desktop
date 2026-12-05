@@ -1,7 +1,7 @@
 import { net, shell, type Session, type WebContents } from 'electron';
 import { SITE_ORIGIN } from '../shared/constants';
 import type { EventChannel, EventMap } from '../shared/ipc';
-import type { LibraryStatus } from '../shared/types';
+import type { LibraryStatus, LibraryTask } from '../shared/types';
 import type { SiteFetcher } from './cache/fetcher';
 import type { LibrarySync } from './cache/library';
 import type { CacheStore } from './cache/store';
@@ -60,6 +60,11 @@ export class AppContext {
   /** Set by tests (JELLYKIT_FORCE_OFFLINE=1) to make the app behave as if the network were gone. */
   forceOffline = process.env.JELLYKIT_FORCE_OFFLINE === '1';
 
+  /** What the running download of the offline copy does (set by Actions), for the status. */
+  libraryTask: LibraryTask | null = null;
+  /** The saved copy waits for the English pack on GitHub to catch up with the site (set by Actions). */
+  waitingForPack = false;
+
   constructor(
     readonly userData: string,
     readonly rendererDir: string,
@@ -111,6 +116,11 @@ export class AppContext {
       bytes: stats.bytes,
       diskBytes: stats.diskBytes,
       missing: meta.missing,
+      languages: meta.complete ? meta.languages : [],
+      siteLanguages: meta.siteLanguages,
+      englishFrom: meta.complete ? meta.englishFrom : null,
+      task: this.libraryTask,
+      waitingForPack: this.waitingForPack,
       online: this.isOnline(),
       workOffline: this.settings.value.offline.workOffline,
       autoSync: this.settings.value.offline.autoSync,

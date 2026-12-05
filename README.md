@@ -2,15 +2,15 @@
 
 A desktop app for the free tools of [jellykit.site](https://jellykit.site/), for **Windows**, **macOS**, and **Linux**.
 
-Run every tool in its own dedicated window, with a complete local copy kept on your computer so everything also works without an internet connection.
+Run every tool in its own dedicated window, with a local copy kept on your computer so the tools also work without an internet connection.
 
-> **Credits:** All of the tools are the work of [jellykit.site](https://jellykit.site/) and **Abhinav**, the owner of the site. This repository holds only the desktop app around them—the tools' code is not part of this repository or its installers, and is downloaded directly from `jellykit.site` at runtime, just like a browser.
+> **Credits:** All of the tools are the work of [jellykit.site](https://jellykit.site/) and **Abhinav**, the owner of the site. This repository holds only the desktop app around them—the tools' code is not part of this repository's code or its installers. The app downloads it at runtime: the English pages as one file from this repository's [offline-pack](https://github.com/gopalinternship-unibasel/jellykit-desktop/releases/tag/offline-pack) release, a copy of the site that is renewed when the site changes, and everything else directly from `jellykit.site`, just like a browser.
 
 [Download](#download) · [Install](#install-and-start) · [Offline Mode](#how-offline-mode-works) · [Features](#features) · [Your Data](#your-data) · [Update](#update) · [Uninstall](#uninstall) · [Help](#problems-and-requests)
 
 ## Why use Jellykit Desktop?
 
-- **Works offline** — After a one-time download on first launch, every tool works without an internet connection.
+- **Works offline** — On first launch, the app downloads the English pages from GitHub. After that, every tool works without an internet connection. Other languages can be added when you need them.
 - **Native desktop workflow** — Dedicated window, OS-native menus and shortcuts, direct **Open with** support from your file manager, and a built-in downloads manager.
 - **Private and local** — Your files stay on your computer, with no account, no uploads, and permission prompts for camera, microphone, and clipboard access.
 - **Cross-platform** — Ready-to-use packages for Windows, macOS (Apple silicon & Intel), and 64-bit Linux.
@@ -29,7 +29,7 @@ Get the file for your system from the [**Latest Release**](https://github.com/go
 | **Fedora** & other `dnf` distros | `jellykit-desktop-<version>-linux-x86_64.rpm` | RPM-based distros (`dnf`) |
 | **Any other Linux** | `jellykit-desktop-<version>-linux-x86_64.AppImage` | Portable, works on any distro |
 
-- Replace `<version>` with the release version number (for example, `1.4.0`).
+- Replace `<version>` with the release version number (for example, `1.5.0`).
 - Linux packages are for **64-bit x86_64** (Intel/AMD) only; there is no ARM build (such as for Raspberry Pi).
 
 <details>
@@ -137,9 +137,10 @@ Start it with `--appimage-extract-and-run`:
 
 ## How offline mode works
 
-1. **First launch needs an internet connection** — The app opens the tools from `jellykit.site` and saves a complete copy of the site in the background (as of December 2026: ~4,500 pages across all eight languages, ~100+ MB counted in Library / ~170 MB on disk; ~4–6 minutes in testing). Watch progress in the toolbar or open **Library → Offline Library…** for details.
-2. **Works offline afterward** — Without an internet connection, every page opens from the saved copy. You can also switch to offline mode while connected via **Library → Work Offline**.
-3. **Stays up to date automatically** — While online, whenever `jellykit.site` publishes a new version, the app downloads it in the background and switches over only once the entire update has arrived.
+1. **First launch needs an internet connection** — The app downloads the English pages in the background. They come from this repository on GitHub (the [offline-pack](https://github.com/gopalinternship-unibasel/jellykit-desktop/releases/tag/offline-pack) release), not from `jellykit.site`. As of December 2026 that is one file of about 15 MB with all 567 English pages. It takes under 30 MB on disk and was saved in about 10 seconds in testing. Watch progress in the toolbar or open **Library → Offline Library…** for details.
+2. **Other languages when you want them** — The site also comes in 21 other languages: Arabic, Bengali, Bhojpuri, Chinese, Dutch, French, German, Hindi, Indonesian, Japanese, Kannada, Korean, Maithili, Polish, Portuguese, Russian, Spanish, Tamil, Telugu, Urdu, and Vietnamese. To save one, open **Library → Offline Library…** and choose **Save** next to it. If you open a page in another language while online, the app saves that language too (or shows a **Save** button, if automatic updates are off). Other languages come directly from `jellykit.site`, about 560 pages each.
+3. **Works offline afterward** — Without an internet connection, every saved page opens from your computer. A page in a language you have not saved tells you so. You can also switch to offline mode while connected via **Library → Work Offline**.
+4. **Stays up to date automatically** — When `jellykit.site` publishes a new version, the app updates the saved copy in the background and switches over only once the entire update has arrived. The English pages again come from GitHub, usually within an hour of the change. If GitHub has no new copy after two days, the app takes the update from the site.
 
 > [!TIP]
 > **Local processing:** The tools work directly on files on your computer. Only the HTTP client tools require internet access, since they contact the addresses you type.
@@ -193,9 +194,9 @@ Every release is built and checked by GitHub Actions ([release workflow](.github
 
 | Platform | Automated checks before release |
 | --- | --- |
-| **Windows** | Silent installer, `.zip`, and unpacked app launched; full offline download & network-cut verification. |
-| **macOS** | App extracted from each `.dmg` (`arm64` and `x64`), signature verified, and launched; full offline download & network-cut verification. |
-| **Linux** | `.deb` installed and launched on Ubuntu 22.04, 24.04, and 26.04 with Chromium's sandbox enabled; `AppImage` launched; full offline download & network-cut verification. `.rpm` installed on Fedora with libraries, reinstall, and removal checked (not launched). |
+| **Windows** | Silent installer, `.zip`, and unpacked app launched; English pages saved from GitHub & network-cut verification. |
+| **macOS** | App extracted from each `.dmg` (`arm64` and `x64`), signature verified, and launched; English pages saved from GitHub & network-cut verification. |
+| **Linux** | `.deb` installed and launched on Ubuntu 22.04, 24.04, and 26.04 with Chromium's sandbox enabled; `AppImage` launched; English pages saved from GitHub & network-cut verification. `.rpm` installed on Fedora with libraries, reinstall, and removal checked (not launched). |
 
 Before release, the Windows build also passes the longer end-to-end suite on a Windows 11 PC (`npm run e2e`): menus, file opening, downloads, permissions, screen recording, opening every saved page offline in desktop wording, and updating the saved copy. *(These extended checks and manual testing have not yet been run on macOS or Linux.)*
 
@@ -218,6 +219,6 @@ All of the tools in this app come from [jellykit.site](https://jellykit.site/). 
 
 The code in this repository is under the [MIT licence](LICENSE). It covers this repository only.
 
-The tools that the app shows—their code, texts, and images—and the Jellykit name belong to **Abhinav**, the owner of [jellykit.site](https://jellykit.site/); they are not part of this repository or of the installers, and the licence grants no rights to them.
+The tools that the app shows—their code, texts, and images—and the Jellykit name belong to **Abhinav**, the owner of [jellykit.site](https://jellykit.site/); they are not part of this repository's code or of the installers, and the licence grants no rights to them. It grants none to the copy of the English pages on the offline-pack release either.
 
 The installers also contain open-source software under its own licences: Electron (with Chromium), which brings its own licence files, and packages such as React and TanStack, whose licence texts are in `THIRD_PARTY_NOTICES.txt` in the app's `resources` folder.

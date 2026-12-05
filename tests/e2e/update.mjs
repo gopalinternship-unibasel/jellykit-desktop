@@ -5,7 +5,11 @@
 //   2. offline: the window shows the marker page, i.e. the untouched saved copy;
 //   3. online, with automatic updates: the update runs to the end and replaces the saved copy;
 //   4. offline: the window shows the real home page from the updated copy.
-//   node tests/e2e/update.mjs <profile-with-complete-library> <work-dir> [--exe <packaged exe>]
+//   node tests/e2e/update.mjs <profile-with-complete-library> <work-dir> [--exe <packaged exe>] [--pack-url <url>]
+// The app takes the English pages of an update from the English pack, and waits while the pack
+// is older than the site. So step 3 needs a pack of the site's current version: the one on
+// GitHub, or one made with node scripts/site-pack.mjs and served locally, given with --pack-url
+// (the address of the folder that holds pack-en.json).
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +19,8 @@ const source = path.resolve(process.argv[2] ?? '.e2e/profile-offline');
 const work = path.resolve(process.argv[3] ?? '.e2e/update');
 const exeAt = process.argv.indexOf('--exe');
 const executablePath = exeAt > 0 ? path.resolve(process.argv[exeAt + 1]) : undefined;
+const packAt = process.argv.indexOf('--pack-url');
+const env = packAt > 0 ? { JELLYKIT_PACK_URL: process.argv[packAt + 1] } : {};
 
 const profile = path.join(work, 'profile');
 rmSync(work, { recursive: true, force: true });
@@ -68,7 +74,7 @@ console.log(`saved copy: ${Object.keys(before.entries).length} files (really bui
 let liveBuild = null;
 
 async function withApp(opts, fn) {
-  const app = await launch({ profile, executablePath, ...opts });
+  const app = await launch({ profile, executablePath, env, ...opts });
   try {
     const site = await sitePage(app, 45000);
     await site.waitForLoadState('load', { timeout: 45000 });
@@ -127,7 +133,8 @@ await check('online with automatic updates: the update finishes and replaces the
     }
     expect(s.complete && s.routesCached === s.routesTotal, `routes ${s.routesCached}/${s.routesTotal}`);
     expect(s.buildId === s.liveBuildId, `saved build ${s.buildId}, live build ${s.liveBuildId}`);
-    return `build ${s.buildId}, ${s.routesCached}/${s.routesTotal} pages, ${s.files} files, ${Math.round((Date.now() - started) / 1000)} s`;
+    expect(s.englishFrom === 'github', `the English pages came from "${s.englishFrom}", not from the pack`);
+    return `build ${s.buildId}, ${s.routesCached}/${s.routesTotal} pages, ${s.files} files, ${s.progress.fromPack} from the pack and ${s.progress.fromSite} from the site, ${Math.round((Date.now() - started) / 1000)} s`;
   }),
 );
 

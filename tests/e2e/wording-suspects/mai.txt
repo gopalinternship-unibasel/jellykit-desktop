@@ -1,0 +1,68 @@
+ब्राउज़र
+ब्राउजर
+डिवाइस
+डिवाईस
+टैब
+पहिल बेर
+पहिल बेरक
+एक बेर लोड
+विजिट
+विज़िट
+ऑनलाइन
+ऑफलाइन
+ऑफ़लाइन
+वेबसाइट
+वेब
+साइट
+इंटरनेट
+इंस्टॉल
+इंस्टाल
+Chrome
+Safari
+Firefox
+Edge
+iPhone
+iPad
+Android
+मोबाइल
+स्मार्टफोन
+फोन
+सर्वर
+ट्रैक
+नजरि
+कुकी
+पेज
+टैप
+दबाउ
+सहेजल जाइत
+राखल जाइत
+निजी मोड
+प्राइवेट
+एड्रेस बार
+Jellykit पर
+⌘
+browser
+tab
+device
+online
+offline
+website
+internet
+install
+server
+tracking
+cookie
+visit
+phone
+mobile
+ब्राउज़िंग
+ब्राउजिंग
+लोड भेलाक
+कनेक्शन
+page
+tap
+first visit
+address bar
+private
+web app
+web-app

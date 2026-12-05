@@ -27,7 +27,8 @@ export interface ToolRow extends CatalogTool {
   offline: boolean;
 }
 
-export type SyncPhase = 'idle' | 'listing' | 'downloading' | 'finishing' | 'done' | 'error' | 'cancelled';
+/** 'pack' is the download of the English pack from GitHub, before the files are saved. */
+export type SyncPhase = 'idle' | 'pack' | 'listing' | 'downloading' | 'finishing' | 'done' | 'error' | 'cancelled';
 
 export interface SyncProgress {
   running: boolean;
@@ -42,6 +43,17 @@ export interface SyncProgress {
   startedAt: number | null;
   finishedAt: number | null;
   error: string | null;
+  /** Files taken from the English pack, and files asked of the site, in this run. */
+  fromPack: number;
+  fromSite: number;
+}
+
+/** What the running download does, for its labels. */
+export interface LibraryTask {
+  /** 'english': the English pages from GitHub; 'language': another language from the site; 'update': a newer version of the saved languages. */
+  kind: 'english' | 'language' | 'update';
+  /** The language being added, for 'language'. */
+  language: string | null;
 }
 
 export interface LibraryStatus {
@@ -60,6 +72,18 @@ export interface LibraryStatus {
   diskBytes: number;
   /** Files that could not be downloaded in the last run (at most 50 are kept). */
   missing: string[];
+  /** Languages the saved copy holds ('en' for English), and every language the site offered at the last download. */
+  languages: string[];
+  siteLanguages: string[];
+  /** Where the saved English pages came from: the English pack on GitHub, or the site. */
+  englishFrom: 'github' | 'site' | null;
+  /** What the running download does, or null. */
+  task: LibraryTask | null;
+  /**
+   * The site has a newer version than the saved copy, and the English pack on GitHub has not
+   * caught up yet; the copy is updated when it has.
+   */
+  waitingForPack: boolean;
   online: boolean;
   workOffline: boolean;
   autoSync: boolean;
@@ -157,7 +181,7 @@ export interface Toast {
   kind: 'download' | 'info' | 'error';
   text: string;
   /** Optional follow-up the toolbar can offer. */
-  action?: { label: string; command: 'download:show' | 'download:open' | 'panel:library' | 'panel:downloads'; arg?: string };
+  action?: { label: string; command: 'download:show' | 'download:open' | 'panel:library' | 'panel:downloads' | 'library:addLanguage'; arg?: string };
 }
 
 export interface AppInfo {

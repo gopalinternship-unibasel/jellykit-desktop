@@ -1,0 +1,111 @@
+# Keeps the English pack up to date: the English pages of jellykit.site in one file, which the
+# app downloads on its first start (src/main/cache/pack.ts, src/main/github-pack.ts).
+#
+# Every 30 minutes it compares the build the site runs now with the build of the pack on the
+# release "offline-pack". When they differ, it saves the English pages with the app's own download
+# code (scripts/site-pack.mjs) and replaces the pack. The release is marked as a pre-release and
+# never as the latest release, so the download links to the app keep pointing at the app.
+#
+# Started by hand (workflow_dispatch), it can make a new pack even when the build has not changed.
+name: Offline pack
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Make a new pack even if the site has not changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-pack
+  cancel-in-progress: false
+
+env:
+  TAG: offline-pack
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  pack:
+    name: English pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Compare the site's build with the pack
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          live="$(curl -fsS --retry 3 --max-time 30 https://jellykit.site/__next._tree.txt | grep -o '"buildId":"[^"]*"' | head -1 | cut -d'"' -f4 || true)"
+          if [ -z "$live" ]; then
+            # The site is down or answers in another form. Nothing to compare; the next run tries again.
+            echo "::warning::The build the site runs could not be read."
+            echo "make=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          saved="$(gh release download "$TAG" -p pack-en.json -O - 2>/dev/null | jq -r '.buildId // empty' || true)"
+          echo "Site build: $live"
+          echo "Pack build: ${saved:-none}"
+          if [ "$live" != "$saved" ] || [ "$FORCE" = "true" ]; then
+            echo "make=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "make=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.check.outputs.make == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        if: steps.check.outputs.make == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install (without Electron's own program, which the pack does not need)
+        if: steps.check.outputs.make == 'true'
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci
+
+      - name: Save the English pages and write the pack
+        if: steps.check.outputs.make == 'true'
+        run: |
+          # The site may be deployed again while its pages are saved; one more try then.
+          for attempt in 1 2; do
+            rm -rf pack
+            if node scripts/site-pack.mjs --out pack; then break; fi
+            [ "$attempt" = 2 ] && exit 1
+            echo "Trying once more in a minute."
+            sleep 60
+          done
+          ls -la pack
+          cat pack/pack-en.json
+
+      - name: Publish the pack
+        if: steps.check.outputs.make == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "English pages for offline use" --notes-file .github/offline-pack-notes.md
+          fi
+          file="$(jq -r .file pack/pack-en.json)"
+          # The pack first, then the description that names it: an app that reads the new
+          # description finds its pack already there.
+          gh release upload "$TAG" "pack/$file" --clobber
+          gh release upload "$TAG" pack/pack-en.json --clobber
+          # Keep the newest two packs (an app may still be downloading the one before), delete the rest.
+          gh release view "$TAG" --json assets --jq '.assets | map(select(.name | test("^pack-en-.*\\.bin$"))) | sort_by(.createdAt) | reverse | .[2:] | .[].name' |
+            while read -r old; do
+              [ -n "$old" ] && [ "$old" != "$file" ] && gh release delete-asset "$TAG" "$old" --yes
+            done
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name)  \(.size) bytes"'

@@ -34,6 +34,10 @@ export interface InvokeMap {
   'library:sync': { args: [opts: { force: boolean }]; result: void };
   'library:cancel': { args: []; result: void };
   'library:clear': { args: []; result: void };
+  /** Save the pages of a language (its two-letter code) for offline use. */
+  'library:addLanguage': { args: [language: string]; result: void };
+  /** Remove the saved pages of a language other than English. */
+  'library:removeLanguage': { args: [language: string]; result: void };
   'library:tools': { args: []; result: ToolRow[] };
   'catalog:get': { args: []; result: Catalog };
   'downloads:list': { args: []; result: DownloadRecord[] };
@@ -88,6 +92,8 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'library:sync',
   'library:cancel',
   'library:clear',
+  'library:addLanguage',
+  'library:removeLanguage',
   'library:tools',
   'catalog:get',
   'downloads:list',

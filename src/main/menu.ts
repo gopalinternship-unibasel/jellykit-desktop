@@ -190,7 +190,7 @@ export function buildAppMenu(ctx: AppContext, windows: AppWindows, actions: Acti
         status.progress.running
           ? { label: 'Stop Download', click: () => actions.cancelSync() }
           : {
-              label: status.complete ? 'Check for Updates Now' : 'Download Everything for Offline Use',
+              label: status.complete ? 'Check for Updates Now' : 'Save English Pages for Offline Use',
               enabled: !settings.offline.workOffline,
               click: () => actions.startSync(false),
             },

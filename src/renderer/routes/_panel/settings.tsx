@@ -202,7 +202,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           {(field) => (
             <label className="check">
               <input type="checkbox" checked={field.state.value} onChange={(e) => field.handleChange(e.target.checked)} />
-              <span>Keep the saved copy of the site up to date automatically</span>
+              <span>Save and update automatically: the English pages, new versions, and a language when you open its pages</span>
             </label>
           )}
         </form.Field>

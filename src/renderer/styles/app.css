@@ -1186,3 +1186,19 @@ html.is-toolbar body {
     transition: none;
   }
 }
+
+/* The Library window's list of languages. */
+.langs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.langs > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.langs__own,
+.langs__state {
+  color: var(--muted);
+}

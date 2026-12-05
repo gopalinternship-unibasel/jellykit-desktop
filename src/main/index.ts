@@ -22,6 +22,7 @@ import { CapturePicker, PanelWindow } from './panel-windows';
 import { SettingsStore } from './settings';
 import { registerShellScheme, serveShell } from './shell-protocol';
 import { setupSiteSession } from './site-session';
+import { createPackSource } from './github-pack';
 import { createUpstream } from './upstream';
 
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
@@ -140,10 +141,10 @@ async function start(): Promise<void> {
   let actions: Actions | null = null;
   let ctxRef: AppContext | null = null;
 
-  // A site whose servers flip between builds would otherwise start one full download after
-  // another. At most one download is started by a build change every 10 minutes; a change
-  // inside that window starts nothing by itself (the regular check at start-up, on reconnect
-  // and every 6 hours catches up).
+  // A site whose servers flip between builds would otherwise start one update after another.
+  // At most one check is started by a build change every 10 minutes; a change inside that
+  // window starts nothing by itself (the regular check at start-up, on reconnect and every 6
+  // hours catches up).
   const BUILD_SYNC_INTERVAL_MS = 10 * 60 * 1000;
   let lastBuildSyncAt = -Infinity;
   // Files the window stores change the library numbers; they are pushed at most every 2 s.
@@ -152,13 +153,14 @@ async function start(): Promise<void> {
   const fetcher = new SiteFetcher(store, createUpstream(siteSession), {
     onBuildChange: () => {
       // The site was redeployed. Show it, and bring the saved copy up to date in the
-      // background when the user keeps automatic updates on.
+      // background when the user keeps automatic updates on (checkForUpdate waits for the
+      // English pack on GitHub to catch up).
       actions?.publishStatus();
       setTimeout(() => {
         if (Date.now() - lastBuildSyncAt < BUILD_SYNC_INTERVAL_MS) return;
         if (!library.isRunning && settings.value.offline.autoSync && ctxRef && ctxRef.isOnline() && !ctxRef.workOffline()) {
           lastBuildSyncAt = Date.now();
-          actions?.startSync(false);
+          void actions?.checkForUpdate();
         }
       }, 1500);
     },
@@ -218,6 +220,7 @@ async function start(): Promise<void> {
       onStay: () => {
         quitRequested = false;
       },
+      onSitePath: (pathname) => actions?.noteSitePath(pathname),
       icon,
     });
     // Windows sends no before-quit or will-quit when it shuts down or logs off; the window
@@ -240,7 +243,7 @@ async function start(): Promise<void> {
     picker: new CapturePicker(ctx, () => main?.win ?? null, shellTheme, icon),
   };
 
-  actions = new Actions(ctx, windows);
+  actions = new Actions(ctx, windows, createPackSource(siteSession));
   const act = actions;
 
   serveShell(ctx);

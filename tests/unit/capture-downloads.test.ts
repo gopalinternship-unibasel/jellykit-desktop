@@ -135,15 +135,28 @@ describe('clipboard prompt', () => {
 });
 
 describe('offline page', () => {
+  const german = { code: 'de', saved: false };
   it('names the library shortcut the way each system writes it', () => {
-    expect(offlinePageHtml('/tools/x/', false, 'win32')).toContain('open the offline library (Ctrl+Shift+L) and choose');
-    expect(offlinePageHtml('/tools/x/', false, 'linux')).toContain('open the offline library (Ctrl+Shift+L) and choose');
-    expect(offlinePageHtml('/tools/x/', false, 'darwin')).toContain('open the offline library (⇧⌘L) and choose');
+    expect(offlinePageHtml('/de/tools/x/', false, 'win32', german)).toContain('save them in the offline library (Ctrl+Shift+L).');
+    expect(offlinePageHtml('/de/tools/x/', false, 'linux', german)).toContain('save them in the offline library (Ctrl+Shift+L).');
+    expect(offlinePageHtml('/de/tools/x/', false, 'darwin', german)).toContain('save them in the offline library (⇧⌘L).');
   });
 
-  it('reads on Windows exactly as before', () => {
-    expect(offlinePageHtml('/tools/x/', false, 'win32')).toContain(
-      '<p>Reconnect and try again. To use every tool without a connection, open the offline library (Ctrl+Shift+L) and choose “Save everything for offline use”.</p>',
-    );
+  it('says which language is not saved, and how to save it', () => {
+    const html = offlinePageHtml('/de/tools/x/', false, 'win32', german);
+    expect(html).toContain('<p>There is no connection right now, and the German pages are not saved on this computer.</p>');
+    expect(html).toContain('<p>Reconnect and try again. To use the German pages without a connection, save them in the offline library (Ctrl+Shift+L).</p>');
+  });
+
+  it('keeps it short for a missing page of a saved language', () => {
+    const html = offlinePageHtml('/tools/x/', false, 'win32', { code: 'en', saved: true });
+    expect(html).toContain('<p>There is no connection right now, and this page is not saved on this computer.</p>');
+    expect(html).toContain('<p>Reconnect and try again.</p>');
+  });
+
+  it('points at Work offline when that is the reason', () => {
+    const html = offlinePageHtml('/de/', true, 'win32', german);
+    expect(html).toContain('The app is set to work offline, and the German pages are not saved on this computer.');
+    expect(html).toContain('Turn off “Work offline” in the Library menu to load it from the site.');
   });
 });

@@ -6,7 +6,19 @@ import { parseCatalog } from '../../src/shared/catalog';
 import { extractPageLinks, extractRefs, parseRouteTree, parseSitemap } from '../../src/shared/refs';
 import { DEFAULT_SETTINGS, applySettingsPatch, isAccelerator, isSitePath, normalizeAccelerator, sanitizeSettings } from '../../src/shared/settings-schema';
 import type { DownloadRecord, LibraryStatus } from '../../src/shared/types';
-import { SITE_STYLE, SUPPORT_POPUP_CLOSED, SUPPORT_POPUP_STORAGE_KEY, homeForSitePath, isHiddenSitePath, isRemovedSitePath, panelForSitePath } from '../../src/shared/site-pages';
+import {
+  SITE_STYLE,
+  SUPPORT_POPUP_CLOSED,
+  SUPPORT_POPUP_STORAGE_KEY,
+  homeForSitePath,
+  isHiddenSitePath,
+  isRemovedSitePath,
+  languageName,
+  isLanguageCode,
+  languageOfPath,
+  panelForSitePath,
+  sortLanguages,
+} from '../../src/shared/site-pages';
 import { cacheKeyFor, classifyKey, isDocumentKey, routeOfKey, upstreamUrlFor } from '../../src/shared/urlkey';
 
 describe('cacheKeyFor', () => {
@@ -136,6 +148,12 @@ describe('pages of the site that the app replaces', () => {
     expect(panelForSitePath('/privacy')).toBe('privacy');
     expect(panelForSitePath('/privacy/?from=settings#top')).toBe('privacy');
     for (const p of ['/', '/settings/', '/tools/privacy-policy-generator/', '/privacy/more/', '/contacts/', '']) expect(panelForSitePath(p)).toBeNull();
+    // The same pages in another language, should the site add them.
+    expect(panelForSitePath('/de/contact/')).toBe('contact');
+    expect(panelForSitePath('/zh/privacy')).toBe('privacy');
+    expect(panelForSitePath('/bho/contact/')).toBe('contact');
+    expect(panelForSitePath('/mai/privacy/')).toBe('privacy');
+    for (const p of ['/de/', '/de/tools/contact/', '/tools/de/contact/', '/pdf/contact/', '/xyz/contact/']) expect(panelForSitePath(p)).toBeNull();
   });
 
   it('leaves out the Career page, which holds only a sponsored listing', () => {
@@ -145,19 +163,42 @@ describe('pages of the site that the app replaces', () => {
   });
 
   it('leaves out the Career page in each of the site’s other languages too, and goes to that language’s home page', () => {
-    for (const lang of ['zh', 'ja', 'es', 'fr', 'de', 'hi', 'ar']) {
+    // Languages of December 2026 (two- and three-letter folders), and any two-letter folder the site may add later.
+    for (const lang of ['zh', 'ja', 'es', 'fr', 'de', 'hi', 'ar', 'pt', 'ru', 'ta', 'te', 'ko', 'bn', 'bho', 'mai', 'xx']) {
       expect(isRemovedSitePath(`/${lang}/career/`)).toBe(true);
       expect(isRemovedSitePath(`/${lang}/career/x/`)).toBe(true);
       expect(isRemovedSitePath(`/${lang}/`)).toBe(false);
       expect(isRemovedSitePath(`/${lang}/tools/career-planner/`)).toBe(false);
       expect(homeForSitePath(`/${lang}/career/`)).toBe(`/${lang}/`);
-      expect(SITE_STYLE).toContain(`a[href^="/${lang}/career/" i]`);
     }
-    expect(isRemovedSitePath('/xx/career/')).toBe(false);
     expect(isRemovedSitePath('/tools/zh/career/')).toBe(false);
+    expect(isRemovedSitePath('/pdf/career/')).toBe(false);
+    expect(isRemovedSitePath('/xyz/career/')).toBe(false);
     expect(homeForSitePath('/career/')).toBe('/');
-    expect(homeForSitePath('/xx/career/')).toBe('/');
+    expect(homeForSitePath('/pdf/x/')).toBe('/');
+    expect(homeForSitePath('/bho/career/')).toBe('/bho/');
     expect(homeForSitePath('/%7Ah/career')).toBe('/zh/');
+  });
+
+  it('tells the language of a path: a two-letter first folder, a three-letter one that is a language code, or English at the root', () => {
+    expect(languageOfPath('/')).toBe('en');
+    expect(languageOfPath('/tools/pdf-merge/')).toBe('en');
+    expect(languageOfPath('/pdf/')).toBe('en');
+    expect(languageOfPath('/de/')).toBe('de');
+    expect(languageOfPath('/de')).toBe('de');
+    expect(languageOfPath('/ta/tools/pdf-merge/index.txt')).toBe('ta');
+    expect(languageOfPath('/DE/')).toBe('en');
+    expect(languageOfPath('/bho/')).toBe('bho');
+    expect(languageOfPath('/mai/tools/pdf-merge/')).toBe('mai');
+    for (const p of ['/pdf/x/', '/xyz/', '/tools/bho/', '/bhoo/', '/sponsors/a.png']) expect(languageOfPath(p)).toBe('en');
+    expect(isLanguageCode('bho')).toBe(true);
+    expect(isLanguageCode('pdf')).toBe(false);
+    expect(isLanguageCode('en')).toBe(true);
+    expect(languageName('bho')).toBe('Bhojpuri');
+    expect(languageName('mai')).toBe('Maithili');
+    expect(languageName('de')).toBe('German');
+    expect(languageName('te')).toBe('Telugu');
+    expect(sortLanguages(['zh', 'de', 'en', 'de'])).toEqual(['en', 'de', 'zh']);
   });
 
   it('recognises such a page however its address is written', () => {
@@ -173,8 +214,38 @@ describe('pages of the site that the app replaces', () => {
   it('hides by address and by the site’s own markers, never by a name written into the app', () => {
     expect(SITE_STYLE).toContain('buymeacoffee.com');
     expect(SITE_STYLE).toContain('display: none !important');
-    const parts = ['a[data-sponsor-link]', 'a[rel~="sponsored" i]', 'section[aria-label="Sponsor slots" i]', 'a[href^="/career/" i]', 'a[href^="https://jellykit.site/career/" i]'];
+    const parts = [
+      'a[data-sponsor-link]',
+      'a[rel~="sponsored" i]',
+      'section[aria-label="Sponsor slots" i]',
+      'a[href^="/" i][href*="/career/" i]',
+      'a[href^="https://jellykit.site/" i][href*="/career/" i]',
+    ];
     for (const part of parts) expect(SITE_STYLE).toContain(part);
+    // The sponsor box carries its label in the page's language: German, Arabic and Chinese as examples.
+    for (const label of ['Sponsorenplätze', 'مساحات الرعاية', '赞助位']) {
+      expect(SITE_STYLE).toContain(`section[aria-label="${label}" i],\ndiv:has(> section[aria-label="${label}" i]),`);
+      expect(SITE_STYLE).toContain(`section:has(> div > section[aria-label="${label}" i])`);
+    }
+    expect(SITE_STYLE).toContain('section[aria-label]:has(> p + div > a[href^="https://x.com/" i])');
+    // The column and the top section's grid for a language whose label is not in the list.
+    expect(SITE_STYLE).toContain('div:has(> section[aria-label] > p + div > a[href^="https://x.com/" i])');
+    expect(SITE_STYLE).toContain('section:has(> div > section[aria-label] > p + div > a[href^="https://x.com/" i]),\n');
+    // The owner's footer and feedback notes, by their link to X, without the e-mail link.
+    expect(SITE_STYLE).toContain('p:has(> a[href^="https://x.com/" i])');
+    // The home page of 5 December 2026: the block that holds a sponsor link, the sponsor column of
+    // the top section with that section's grid, the offer of a slot with the owner's picture.
+    for (const part of [
+      'div:has(> a[data-sponsor-link])',
+      'section > div:has(> div > a[data-sponsor-link])',
+      'section > div:has(> div > div > a[data-sponsor-link])',
+      'div:has(> span > a[href^="https://x.com/" i])',
+      'img[src*="/x-avatar." i]',
+    ]) {
+      expect(SITE_STYLE).toContain(part);
+    }
+    expect(SITE_STYLE).toMatch(/section:has\(> div > div > div > a\[data-sponsor-link\]\) \{\n {2}grid-template-columns/);
+    expect(SITE_STYLE).not.toMatch(/abhinav/i);
     // The pop-up that asks for a donation, and the website's count of its users on the home page.
     for (const part of ['aside[aria-labelledby="support-popup-title" i]', 'aside[role="dialog" i]:has(a[href*="buymeacoffee.com" i])', 'div:has(+ h1) > span:has(> svg.lucide-users)']) {
       expect(SITE_STYLE).toContain(part);

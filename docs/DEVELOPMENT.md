@@ -4,11 +4,13 @@ How to build, test and release the app, and how it works inside. For installing 
 see the [README](../README.md).
 
 The app is an Electron shell around [jellykit.site](https://jellykit.site/). It opens the site's
-pages at their real address in a sandboxed view, keeps a complete copy of them in the user's
-profile, and adds what a desktop app is expected to have: menus, file opening, a downloads
-folder, permission prompts, a chooser for screen recording, and its own Settings, Privacy, About
-and Contact pages. The site's code is not part of this repository or of the packages; the app
-downloads it at run time, as a browser does.
+pages at their real address in a sandboxed view, keeps a copy of them in the user's profile
+(English always, other languages when the user wants them), and adds what a desktop app is
+expected to have: menus, file opening, a downloads folder, permission prompts, a chooser for
+screen recording, and its own Settings, Privacy, About and Contact pages. The site's code is not
+part of this repository's code or of the packages. The app downloads it at run time: the English
+pages as one pack from this repository's `offline-pack` release (see "The English pack" below),
+everything else from the site, as a browser does.
 
 ## Requirements
 
@@ -35,6 +37,7 @@ npm start
 | `npm run dist:win`, `dist:mac`, `dist:linux` | Packages for one system in `release/`. |
 | `npm run dist:dir` | The packaged app only, without installer, in `release/<system>-unpacked/` (on a Mac `release/mac*/`). |
 | `npm run icon` | Regenerates `build/icon.png`, `build/icon-mac.png` (with the margin macOS icons have) and `build/icon.ico`. |
+| `node scripts/site-pack.mjs --out <folder>` | Saves the English pages of the live site with the app's own download code and writes the English pack and `pack-en.json` into the folder, as the offline-pack workflow does. `--live-build` prints the build the site runs now. |
 
 On Windows, close the app first if it was started from `release/win-unpacked`: its files are
 locked while it runs, and a build then fails after deleting the unlocked ones. If the build stops
@@ -51,9 +54,21 @@ What each system gets (`build` in `package.json`):
 ## End-to-end checks
 
 `npm run e2e` runs `tests/e2e/run.mjs`: the desktop features (wording among them), the start
-page, a full offline download, every saved page with the network cut (each must load, report no
-error and show no website wording), and the update path. `node tests/e2e/run.mjs --quick` runs
+page, saving the English pages, every saved page with the network cut (each must load, report
+no error and show no website wording), and the update path. `node tests/e2e/run.mjs --quick` runs
 the first two only. They use throw-away profiles in `.e2e/`.
+
+The English pages come from the English pack on GitHub. To test with a pack of your own (before
+the release has one, or to test a pack format change), write one and serve its folder over HTTP,
+then pass its address with `--pack-url`:
+
+```sh
+node scripts/site-pack.mjs --out .e2e/pack
+npx http-server .e2e/pack -p 8789 -a 127.0.0.1   # or any static file server
+node tests/e2e/run.mjs --pack-url http://127.0.0.1:8789
+```
+
+The update check needs a pack of the site's current version, since the app waits for one.
 
 They can test a packaged build too:
 
@@ -73,8 +88,10 @@ instead), allow the namespaces first with
 
 `tests/e2e/release-smoke.mjs` is the check the release workflow runs on every package it starts:
 it starts the packaged app with a fresh profile, checks that the site loads in desktop wording and
-that a tool page opens, and, unless `--no-sync` is given, downloads the whole offline copy once
-and starts the app again with the network cut. Its header lists the options (among them
+that a tool page opens, and, unless `--no-sync` is given, saves the English pages from the
+English pack once (none of them may come from the site) and starts the app again with the network
+cut. Its header lists the options (among them `--pack-url` for a pack of your own, `--language`
+to add one language from the site and open it offline,
 `--expect-sandbox`, which fails the run when the app runs without Chromium's sandbox, and
 `--appimage-fuse`, which starts an AppImage through FUSE instead of unpacking it). Screenshots,
 the app's fault log and a `summary.json` go to the folder given with `--out`; the release
@@ -89,11 +106,17 @@ More probes, each described in its header: `probe-home.mjs` (the first page in s
 `probe-wording.mjs`, `probe-tool.mjs`, `probe-popup.mjs`, `probe-media.mjs`,
 `probe-code-cache.mjs`, `upgrade-cache.mjs`, and `look-*.mjs` for screenshots.
 
-Two environment variables exist for these checks and also work in packaged builds:
-`JELLYKIT_USER_DATA` points the app at another profile folder, and `JELLYKIT_FORCE_OFFLINE=1`
-makes it behave as if the network were gone.
+Three environment variables exist for these checks and also work in packaged builds:
+`JELLYKIT_USER_DATA` points the app at another profile folder, `JELLYKIT_FORCE_OFFLINE=1`
+makes it behave as if the network were gone, and `JELLYKIT_PACK_URL` takes the English pack from
+another folder address (the one that holds `pack-en.json`).
 
 ## Releasing
+
+Before the first release with the English pack, run the offline-pack workflow once by hand
+(Actions, Offline pack, Run workflow, or `gh workflow run offline-pack.yml`) and wait until the
+`offline-pack` release holds `pack-en.json`: the release smoke test saves the English pages from
+it. After that the workflow keeps the pack current by itself.
 
 1. Set the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version` also updates
    `package-lock.json`), commit, and push the commit to `main` (`git push`) so that CI checks it.
@@ -122,7 +145,10 @@ Electron main process (src/main)
 │  ├─ fetcher.ts       fetches site files, decides between saved copy and staging area
 │  ├─ handler.ts       answers every https request of the site view (offline logic)
 │  ├─ desktop-pages.ts rewords pages, page data and scripts on their way to the window
-│  └─ library.ts       downloads the whole site and commits a finished update
+│  ├─ library.ts       downloads the pages of the saved languages and commits a finished update
+│  └─ pack.ts          the English pack: its file format, writing and checked reading
+├─ github-pack.ts      downloads the English pack from the offline-pack release
+├─ actions.ts          decides what to download and from where (bringUpToDate)
 ├─ downloads.ts        saving exported files
 ├─ files.ts            handing files from disk to the page
 ├─ ipc.ts              the only channel between the shell interface and the main process
@@ -139,6 +165,9 @@ which names each system, its file manager and its keyboard shortcuts.
 
 Preloads (src/preload): shell.ts exposes the IPC bridge to the shell interface only;
 site.ts reports the site's theme and never exposes anything to the site.
+
+Pack maker (src/pack): make-pack.ts runs the app's own download code in plain Node and writes
+the English pack; scripts/site-pack.mjs bundles and runs it.
 ```
 
 The site view and the shell interface live in separate sessions. The site is third-party content:
@@ -172,14 +201,64 @@ through the rules below.
 | Other hosts | Passed on with the browser's cross-origin rule applied by the app (see below) | Fail as they would in a browser |
 | Requests to the site other than GET and HEAD | Passed through untouched | Fail as they would in a browser |
 
-The offline copy is the whole site: every page of the site map plus pages that other pages link
-to but the site map leaves out. In the site's build of 4 December 2026 that was 4,486 pages and
-35,673 saved answers, about 170 MB on disk: the English site at the root (566 pages, 2,260 page
-data files, 253 scripts) and 560 of those pages in each of seven more languages under `/zh/`,
-`/ja/`, `/es/`, `/fr/`, `/de/`, `/hi/` and `/ar/`, which the site added in early December 2026. When
-the site is redeployed, the new version is downloaded into a staging area and replaces the saved
-copy in one step, only after all of it has arrived. An interrupted update leaves the saved copy
-as it was.
+### The offline copy and its languages
+
+The offline copy holds the languages the user saved. For each, it holds every page of the site
+map in that language, plus pages that other pages link to but the site map leaves out, and
+everything those pages need. English is at the root; a first folder of two lowercase letters
+is another language, and so is one of three letters that names a language (`/bho/` Bhojpuri,
+`/mai/` Maithili, but not the English category `/pdf/`); the app asks the system's language names
+(`Intl.DisplayNames`) for that (`languageOfPath` and `isLanguageCode` in
+`src/shared/site-pages.ts`; the end-to-end scripts use the same rule from
+`tests/e2e/languages.mjs`). A language the site adds needs no change in the app, only a wording
+list. In the site's build of 5 December 2026 (-jv6N1mNw6mjlLzW744-z) a copy with every language
+held 12,348 pages and 98,360 files, about 304 MB on disk: 567 English pages and 561 in each of
+21 more languages (`ar`, `bho`, `bn`, `de`, `es`, `fr`, `hi`, `id`, `ja`, `kn`, `ko`, `mai`,
+`nl`, `pl`, `pt`, `ru`, `ta`, `te`, `ur`, `vi`, `zh`). The site went from seven to 11 more
+languages on 4 December 2026 and to 21 on 5 December. The English part was 567 pages and 4,424
+saved answers, about 20 MB on disk.
+
+A copy saved before three-letter folders counted as languages keeps those pages, but did not list
+their languages; when it is opened, the app adds the three-letter languages of its saved pages to
+the list once (`threeLetterLanguages` in `src/main/cache/store.ts`).
+
+What comes from where is decided in `bringUpToDate` (`src/main/actions.ts`):
+
+| Situation | English pages | Other languages |
+| --- | --- | --- |
+| No English pages saved (first start) | The English pack from GitHub, never the site | A language asked for meanwhile follows from the site |
+| The copy is of the site's current version and the user adds a language | Kept | The new language from the site |
+| The site has a new version, and the pack on GitHub is of that version | From the new pack | The saved languages from the site, in the same run |
+| The site has a new version, and the pack is not (yet) | The copy waits and the app looks again every hour | Wait too |
+| As above, but the pack has not caught up for two days, or the user adds a language meanwhile | From the site | From the site |
+
+A language is added when the user saves it in the Library window, or when the site view opens a
+page in a language that is not saved while online: with automatic updates on, the app saves it;
+with them off, it offers a button. The Library window can also remove a language (English stays).
+
+The saved copy is always of one build of the site. A run that sees files of two builds (the site
+was redeployed while it ran) tries once more and otherwise fails and leaves the saved copy as it
+was. When the site is redeployed, the new version is downloaded into a staging area and replaces
+the saved copy in one step, only after all of it has arrived. An interrupted update leaves the
+saved copy as it was.
+
+### The English pack
+
+The English pack is one file with every English page and everything those pages need, as the app
+would save them from the site: `pack-en-<build>.bin`, a gzip of a JSON header (build, entries,
+offsets) and the answers' bodies, each body stored once (`src/main/cache/pack.ts`). Next to it,
+`pack-en.json` names the file, its build, size and SHA-256 sum. The app reads `pack-en.json`
+from `https://github.com/gopalinternship-unibasel/jellykit-desktop/releases/download/offline-pack/`,
+downloads the pack, checks size, sum and build, checks every entry, and then runs the normal
+library download with the pack as the source: an answer the pack holds is not asked of the site.
+
+The workflow `.github/workflows/offline-pack.yml` keeps the pack current. Every 30 minutes it
+compares the build the site runs with the pack's build. When they differ, it runs
+`node scripts/site-pack.mjs --out pack` and replaces the pack on the `offline-pack` release. That
+release is a pre-release and is never marked as the latest, so the download links to the app
+keep pointing at the app. It keeps the newest two packs, since an app may still be downloading
+the older one. In December 2026 the pack was 15.1 MB (156.9 MB of answers unpacked) and took
+under a minute to make.
 
 ### Requests to other hosts
 
@@ -232,15 +311,16 @@ window (`src/shared/desktop-wording.ts`, `src/main/cache/desktop-pages.ts`):
 
 | Part of the site | In the desktop app |
 | --- | --- |
-| Donation link (sidebar, header, Settings page) and the notes asking for feedback through the site's own addresses | Hidden by a style sheet. |
+| Donation link (sidebar, header, Settings page) and the notes asking for feedback through the site's own addresses | Hidden by a style sheet, in every language. |
+| The home page's footer with the site owner's name, the notes that ask for feedback on X, and the owner's picture | Hidden in every language: the style sheet hides a paragraph, list item or small box that holds a link to a profile on X or Twitter, and the site's `x-avatar` picture. The site links there only to its owner, and no tool writes such a link (checked on every saved page and script in December 2026). The app's code names no person. |
 | Donation pop-up that the site's code opens after a minute of use | Never opens: before the page's code runs, the app writes the entry into the session's storage that the site itself writes when the pop-up is closed. The style sheet hides it as well. `node tests/e2e/probe-popup.mjs` leaves the app open for longer than that minute and looks; with `--without-entry` it takes the app's entry away first. |
 | The home page's badge with the number of people who use the website | Hidden: it is a figure about the website, not about this app. |
-| Contact page | Replaced by the app's Contact page: what to check first, how to report a problem, version and data folder. Problems go to this repository's issue tracker (`SUPPORT_CONTACT` and `ISSUES_URL` in `src/shared/constants.ts`). |
-| Privacy page | Replaced by the app's Privacy page: what the network is used for, what is kept on this computer and where, permissions, how to remove data. |
+| Contact page, in every language (`/contact/`, `/de/contact/` ...) | Replaced by the app's Contact page: what to check first, how to report a problem, version and data folder. Problems go to this repository's issue tracker (`SUPPORT_CONTACT` and `ISSUES_URL` in `src/shared/constants.ts`). |
+| Privacy page, in every language | Replaced by the app's Privacy page: what the network is used for, what is kept on this computer and where, permissions, how to remove data. |
 | Settings page of the tools | Kept, in desktop wording, with a row that opens the app's own settings. The menu calls it Go, Tool Settings. |
-| Website wording on every page ("Right in your browser", "stored in this browser", "Works offline after the first visit", "close other tabs", error messages that send the reader to Chrome or Safari, and so on) | Reworded for a desktop app ("Right on your desktop", "stored on this computer", "Works offline once the library is downloaded", "close other programs", "the app"). On Windows and Linux, keys drawn as keys ("⌘ K") are named Ctrl from the first moment; on a Mac the symbol stays. The rules are built per system by `wordingRules(platform)` in `src/shared/desktop-wording.ts`. |
-| Page titles ("Image Rotator \| Free, No Upload \| Jellykit") | The window title and the toolbar show the tool's name only. |
-| Sponsors on the home page and links the site marks as sponsored | Hidden, together with the column that held them. |
+| Website wording on every page ("Right in your browser", "stored in this browser", "Works offline after the first visit", "close other tabs", error messages that send the reader to Chrome or Safari, and so on) | Reworded for a desktop app ("Right on your desktop", "stored on this computer", "Works offline once the library is downloaded", "close other programs", "the app"), in English and in the site's 21 other languages. On Windows and Linux, keys drawn as keys ("⌘ K") are named Ctrl from the first moment; on a Mac the symbol stays. The English rules are built per system by `wordingRules(platform)` in `src/shared/desktop-wording.ts`; each other language has a list of phrases in `src/shared/wording/`. |
+| Page titles ("Image Rotator \| Free, No Upload \| Jellykit", and what the site adds in its other languages) | The window title and the toolbar show the tool's name only. |
+| Sponsors on the home page, the row that offers a sponsor slot with the site owner's profile, and links the site marks as sponsored | Hidden in every language, together with the column that held them. Since 5 December 2026 the site marks every sponsor link with `data-sponsor-link`: the style sheet hides the box that holds such a link and the column above it, and gives the headline the full width. The site's earlier layout put the sponsors in a box with a label in the page's language; those rules stay (one label for each of the 12 languages of 4 December 2026, and the box's shape for any other), so a copy saved from an older build looks the same. Checked in Electron on the home page of every language of the builds of 4 and 5 December 2026: no sponsor, picture or X link is visible, and the headline takes the full width. |
 | Career category (its page holds no tool, only a sponsored listing) | Left out of the sidebar, the category row and the Browse sheet, in every language; asked for by address it is answered with the home page of that language. |
 
 A link to a replaced page opens the app's page instead, whether it is clicked, asked for from the
@@ -260,13 +340,14 @@ three as they are handed to the window:
 - In the page data a text row carries its length in bytes in front of it; a reworded row gets
   its new length. A page whose data cannot be read that way is handed on as the site delivered
   it, and the app writes its address to `errors.log` in the profile folder.
-- Page data is tested row by row with one quick test (`TRIGGER`) before the rules run, so every
+- Page data is tested row by row with one quick test before the rules run (`TRIGGER` for the
+  English rules, and the trigger words of each language's list for its phrases), so every
   phrase a rule looks for must contain a trigger word of its own; otherwise the markup would
   change and the row would not, and the site's code would put its wording back (React error
-  #418). The unit tests check this for every sample and every system.
+  #418). The unit tests check this for every sample, every language and every system.
 - A text that was reworded is not changed by a second pass, and no replacement brings in a
-  character that markup, data or a script would have to escape (`"`, `\`, `<`, `>`, `&` or a
-  line break). The unit tests check both.
+  character that markup, data or a script would have to escape (`"`, `\`, `'`, `<`, `>`, `&`,
+  a backtick, `${` or a line break). The unit tests check both.
 - The tools that print tell the user which printer to choose. The website names the browser's
   "Save as PDF"; the app names the one the system's print dialog offers (see the table of
   differences above).
@@ -278,10 +359,26 @@ When the site changes a text, the new text is shown as the site wrote it until a
 nothing breaks. `node tests/e2e/probe-wording.mjs [route ...]` prints what a page shows, and the
 all-pages check of `npm run e2e` fails on any page that still shows website wording.
 
-The rules cover English only. Since December 2026 the site's scripts hold every text in all
-eight languages, as `{en:"...",zh:"...",...}`; the rules change the English part and leave the
-others as the site wrote them. A headline split over two elements (the home page's "Right in
-your / browser.") needs a rule of its own for each form the site has used.
+The rules in `src/shared/desktop-wording.ts` are for English. Each of the site's other languages
+has a list of plain phrases in `src/shared/wording/<code>.ts`, with the desktop words for each
+(`src/shared/wording/types.ts` says how they are written; `{url}` stands for an address of the
+site). The phrases of a language are joined into one pattern, longest first, and applied before
+the English rules. Since December 2026 the site's scripts hold every text in all its languages,
+as `{en:"...",zh:"...",...}`, so the scripts get every language's phrases. A headline split over
+two elements (the home page's "Right in your / browser.") has a rule of its own for each form
+the site has used, and each language gives its two pieces.
+
+`node tests/e2e/check-wording.mjs <code>` checks one language against a saved copy that holds it
+(`--profile`, by default `.e2e/all-langs/profile`): it applies the list to every page, data file
+and script, and writes `.e2e/lang-work/<code>/report.md` with what each phrase changes, the
+phrases that change nothing, a phrase changed in a page's markup but not where the page's code
+takes the text from, the window titles, and every text that still holds a suspect word after
+rewording (the words are in `tests/e2e/wording-suspects/<code>.txt`). With `--all-languages` it
+loads every list at once, as the app does, and also shows a phrase of another language that
+changes this language's texts. `node tests/e2e/wording-material.mjs <profile> .e2e/lang-input [<code>...]` writes, for
+each language, its texts next to the English ones and the app's English wording: the material
+for writing or updating a list. `tests/unit/language-wording.test.ts` holds every list to the
+rules of `types.ts`.
 
 After the site is rebuilt, the quickest check is to compare a saved copy of the old build with
 one of the new: run every rule over the English pages, data files and scripts of both, and list
@@ -313,7 +410,15 @@ folder.
 
 - The app depends on the structure of the site (a static Next.js export). If the site changes
   how it is built, the offline download may need to be adapted; the end-to-end checks show that.
-- The site's seven other languages are downloaded and work offline, but are not reworded.
+- The wording of the site's other languages was written for the site's versions of 4 December
+  2026 (11 languages) and 5 December 2026 (the 10 languages added that day). A text the site changes later shows as the site wrote it until its list is updated;
+  `tests/e2e/check-wording.mjs` shows which phrases no longer change anything.
+- The English pages of a new site version wait for the offline-pack workflow, usually less than
+  an hour. GitHub delays scheduled runs at busy times, and in a public repository it switches
+  scheduled workflows off after 60 days without repository activity
+  ([GitHub's docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
+  read 4 December 2026). Then the pack falls behind, and after two days the apps take updates
+  from the site again. Turn the workflow back on under Actions when that happens.
 - The site is redeployed often. An end-to-end run that starts during a deployment can fail at
   the first tool page; run it again before debugging.
 - Not covered by automated checks: dragging the title bar, the right-click menu, the question

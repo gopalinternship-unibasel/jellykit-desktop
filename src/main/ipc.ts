@@ -101,6 +101,8 @@ export function registerIpc(ctx: AppContext, windows: AppWindows, actions: Actio
   handle('library:sync', (_e, opts) => actions.startSync(opts?.force === true));
   handle('library:cancel', () => actions.cancelSync());
   handle('library:clear', () => actions.clearLibrary());
+  handle('library:addLanguage', (_e, language) => actions.addLanguage(str(language, 10)));
+  handle('library:removeLanguage', (_e, language) => actions.removeLanguage(str(language, 10)));
   handle('library:tools', () => ctx.catalog.toolRows());
   handle('catalog:get', () => ctx.catalog.get());
 

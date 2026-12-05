@@ -1,8 +1,8 @@
 {
   "name": "jellykit-desktop",
   "productName": "Jellykit Desktop",
-  "version": "1.4.0",
-  "description": "Unofficial desktop app for the jellykit.site tools, with a complete offline copy. For Windows, macOS and Linux.",
+  "version": "1.5.0",
+  "description": "Desktop app for the jellykit.site tools, with an offline copy. For Windows, macOS and Linux.",
   "private": true,
   "type": "module",
   "main": "out/main/index.cjs",
@@ -134,8 +134,8 @@
       ],
       "icon": "build/icon.png",
       "category": "Utility",
-      "synopsis": "Unofficial desktop app for the jellykit.site tools",
-      "description": "Opens the free tools of jellykit.site in a desktop window and keeps a complete copy of them on the computer, so that every tool also works without a connection.",
+      "synopsis": "Desktop app for the jellykit.site tools",
+      "description": "Opens the free tools of jellykit.site in a desktop window and keeps a copy of them on the computer, so that the tools also work without a connection.",
       "maintainer": "gopalinternship-unibasel <237401192+gopalinternship-unibasel@users.noreply.github.com>",
       "syncDesktopName": true,
       "mimeTypes": [

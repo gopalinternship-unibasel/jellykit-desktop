@@ -1,5 +1,7 @@
 import { APP_NAME, SITE_NAME } from './constants';
 import { type DesktopOs, desktopOs } from './platform';
+import { LANGUAGE_WORDING } from './wording';
+import type { LanguageWording } from './wording/types';
 
 /**
  * The tools were written for a website, and their texts say so: "right in your browser",
@@ -24,6 +26,10 @@ import { type DesktopOs, desktopOs } from './platform';
  * Windows, macOS and Linux, built from the same entries in the same order; an entry either
  * names its words for each system or is left out where it does not apply. The Windows list is
  * the one the app had when it was made for Windows alone, word for word.
+ *
+ * The rules below are for the site's English texts. Each of its other languages has a list of
+ * plain phrases in wording/ (wording/types.ts says how they are written); those are applied
+ * first, so that a rule for English never sees a phrase of another language half changed.
  */
 
 type Replacement = string | ((...groups: string[]) => string);
@@ -63,9 +69,11 @@ function buildRules(os: DesktopOs): readonly WordingRule[] {
     // Since December 2026 the script holds the headline in every language the site offers,
     // as {en:"...",zh:"...",...} for each of the two parts; only the English parts change.
     rule(
-      String.raw`\{en:"Right in your ",([^{}]{0,600}\}\),\(0,[\w$]+\.jsxs?\)\("span",\{className:"mark[^"]*",children:[\w$]+\(\{en:)"browser\."`,
+      String.raw`\{en:"Right in your ",([^{}]{0,4000}\}\),\(0,[\w$]+\.jsxs?\)\("span",\{className:"mark[^"]*",children:[\w$]+\(\{en:)"browser\."`,
       '{en:"Right on your ",$1"desktop."',
     ),
+    // The app itself is installed; the tools need nothing more.
+    rule(String.raw`No sign-up, no install\.`, 'No sign-up, nothing else to install.'),
     rule(String.raw`Files are read by this tab and processed with browser APIs\.`, 'Files are read by this app and processed on your computer.'),
     rule(String.raw`\b([Tt])ap the (star|☆)`, (_m, t, star) => `${t === 'T' ? 'Click' : 'click'} the ${star}`),
     // Only from the start of a number: a start anywhere in a long run of digits and commas
@@ -342,22 +350,208 @@ export function wordingRules(platform: string = HOST_PLATFORM): readonly Wording
  * keyboard rules, so it looks for a subset of them.
  */
 const TRIGGER =
-  /brows(?:er|ing)|\btabs?\b|first visit|Safari|online|address bar|Jellykit \(|iPhone|\b[Tt]ap the\b|private mode|this page only|available offline|\bdevice\b|onto the page|⌘|other websites|no analytics|Once loaded|track usage|Upload a signature|uploaded image|(?:Save as|Print to) PDF|server of ours/i;
+  /brows(?:er|ing)|\btabs?\b|first visit|Safari|online|address bar|Jellykit \(|iPhone|\b[Tt]ap the\b|private mode|this page only|available offline|\bdevice\b|onto the page|⌘|other websites|no analytics|Once loaded|track usage|Upload a signature|uploaded image|(?:Save as|Print to) PDF|server of ours|no install/i;
 
-export function mayNeedRewording(text: string): boolean {
-  return TRIGGER.test(text);
+// ---- the site's other languages ------------------------------------------------------------
+
+/** Characters of a phrase that files may write in other forms, and those forms. */
+const CHARACTER_FORMS: Readonly<Record<string, string>> = {
+  "'": AP_FORMS,
+  '’': AP_FORMS,
+  ' ': String.raw` |&nbsp;|&#160;|&#xa0;|\\u00a0|\\xa0`,
+  ' ': String.raw` |&#8239;|\\u202f`,
+  '‌': String.raw`‌|&zwnj;|\\u200c`,
+  '‍': String.raw`‍|&zwj;|\\u200d`,
+};
+
+/** Languages written without spaces between words; in the others a phrase matches whole words. */
+const WITHOUT_SPACES: ReadonlySet<string> = new Set(['ja', 'zh']);
+const LETTER = /[\p{L}\p{M}\p{N}]/u;
+const NEXT_TO_LETTER = String.raw`[\p{L}\p{M}\p{N}]`;
+/**
+ * Escapes in scripts and page data that stand for a line break, a tab, a space or a sign that
+ * separates words (non-breaking spaces, ·, « », ’, “ ”, dashes). They end in a letter or a digit,
+ * so a whole word may start right after them although the plain check sees a letter there.
+ */
+const ESCAPED_SEPARATOR = String.raw`\\(?:[nrtv]|x(?:a0|A0|ab|AB|b7|B7|bb|BB)|u(?:00(?:a0|A0|ab|AB|b7|B7|bb|BB)|20(?:1[3489cdCD]|2[fF])))`;
+const escapeText = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+/**
+ * The pattern for one character of a phrase: the character itself and the forms files may
+ * write it in. Scripts write the characters from U+0080 to U+00FF as \xNN inside template
+ * strings (`f\xfcr ${x}`), and JSON may write them as \u00NN.
+ */
+function characterPattern(ch: string): string {
+  const forms = CHARACTER_FORMS[ch];
+  if (forms !== undefined) return `(?:${forms})`;
+  const code = ch.codePointAt(0) ?? 0;
+  if (code < 0x80 || code > 0xff) return escapeText(ch);
+  const hex = code.toString(16).padStart(2, '0');
+  const either = hex === hex.toUpperCase() ? hex : `${hex}|${hex.toUpperCase()}`;
+  return String.raw`(?:${escapeText(ch)}|\\x(?:${either})|\\u00(?:${either}))`;
 }
 
-/** Tells a caller which rule changed what; for the tests and the wording survey. */
-export type WordingObserver = (rule: number, before: string, after: string, at: number, text: string) => void;
+/**
+ * In a phrase, stands for the address of one of the site's pages. The address is made of
+ * printable ASCII characters other than ) " \ and <, so it ends before a closing bracket, a
+ * quote, a tag, a space or any other script's letters (Japanese and Chinese close it with ）).
+ */
+export const SITE_ADDRESS_MARK = '{url}';
+const SITE_ADDRESS = String.raw`https://jellykit\.site/[\x21\x23-\x28\x2A-\x3B\x3D-\x5B\x5D-\x7E]*`;
+
+/** The pattern for a phrase written as plain text. */
+function phrasePattern(phrase: string, wholeWords: boolean): string {
+  const chars = [...phrase];
+  let source = phrase
+    .split(SITE_ADDRESS_MARK)
+    .map((part) => [...part].map(characterPattern).join(''))
+    .join(SITE_ADDRESS);
+  if (wholeWords && LETTER.test(chars[0] ?? '')) source = `(?:(?<=${ESCAPED_SEPARATOR})|(?<!${NEXT_TO_LETTER}))${source}`;
+  if (wholeWords && LETTER.test(chars[chars.length - 1] ?? '')) source += `(?!${NEXT_TO_LETTER})`;
+  return source;
+}
+
+/** The quick test for a list of trigger words, with the same character forms as the phrases. */
+function triggerPattern(words: readonly string[]): RegExp {
+  return words.length > 0 ? new RegExp(words.map((word) => phrasePattern(word, false)).join('|'), 'iu') : NEVER;
+}
+
+/** The phrases of one language on one system, as one pattern. */
+interface LanguageRules {
+  readonly code: string;
+  readonly trigger: RegExp;
+  /** Every phrase, the longest first, each in a group of its own; null when there is none. */
+  readonly find: RegExp | null;
+  /** For each group of `find`: the desktop words and the phrase's place in the language's list. */
+  readonly words: ReadonlyArray<{ readonly to: string; readonly id: number }>;
+  /** The home page's headline as markup writes it: the first piece, the element, the second piece. */
+  readonly headline: RegExp | null;
+  readonly headlineWords: readonly [string, string] | null;
+}
+
+const NEVER = /(?!)/;
+
+function buildLanguage(language: LanguageWording, os: DesktopOs): LanguageRules {
+  const whole = !WITHOUT_SPACES.has(language.code);
+  const entries = language.phrases
+    .map(([site, desktop], id) => ({ site, to: typeof desktop === 'string' ? desktop : desktop[os], id }))
+    .filter((e): e is { site: string; to: string; id: number } => e.to !== null)
+    // The longest first, so that a phrase wins over a shorter one that starts at the same place.
+    .sort((a, b) => [...b.site].length - [...a.site].length || a.id - b.id);
+  const groups = entries.map((e) => `(${phrasePattern(e.site, whole)})`);
+  const head = language.headline;
+  return {
+    code: language.code,
+    trigger: triggerPattern(language.triggers),
+    find: groups.length > 0 ? new RegExp(groups.join('|'), 'gu') : null,
+    words: entries.map(({ to, id }) => ({ to, id })),
+    headline: head ? new RegExp(`${phrasePattern(head.site[0], false)}(<span class="mark[^"<>]*">)${phrasePattern(head.site[1], false)}`, 'gu') : null,
+    headlineWords: head ? head.desktop : null,
+  };
+}
+
+const LANGUAGE_RULES = new Map<DesktopOs, readonly LanguageRules[]>();
+
+function languageRules(platform: string): readonly LanguageRules[] {
+  const os = desktopOs(platform);
+  let rules = LANGUAGE_RULES.get(os);
+  if (!rules) {
+    rules = LANGUAGE_WORDING.map((language) => buildLanguage(language, os));
+    LANGUAGE_RULES.set(os, rules);
+  }
+  return rules;
+}
+
+/** The quick test of every language together. */
+const ANY_LANGUAGE_TRIGGER: RegExp = triggerPattern(LANGUAGE_WORDING.flatMap((language) => language.triggers));
+
+/**
+ * The home page's headline as the script holds it: one list of the first piece in every
+ * language, then the element of the second piece with its own list. The English values are
+ * left to the English rules. The site's build writes each list with English first and the
+ * codes unquoted, two or three letters ({en:"…",zh:"…",bho:"…"}); a build that writes them
+ * otherwise needs a new form here.
+ */
+const HEADLINE_IN_SCRIPT = /\{en:"Right in your ",([^{}]{0,4000})\}\),(\(0,[\w$]+\.jsxs?\)\("span",\{className:"mark[^"]*",children:[\w$]+\(\{en:"browser\.",)([^{}]{0,4000})\}/g;
+const HEADLINES: ReadonlyMap<string, NonNullable<LanguageWording['headline']>> = new Map(
+  LANGUAGE_WORDING.flatMap((language) => (language.headline ? [[language.code, language.headline] as const] : [])),
+);
+
+/** A string as a script writes it between quotation marks, read; null when it holds an escape this does not know. */
+function scriptValue(raw: string): string | null {
+  try {
+    return JSON.parse(`"${raw.replace(/\\x([0-9a-fA-F]{2})/g, '\\u00$1')}"`) as string;
+  } catch {
+    return null;
+  }
+}
+
+/** The values of one list of the headline, with the languages whose value was changed. */
+function rewordHeadlineValues(values: string, part: 0 | 1, changed: Set<string>): string {
+  return values.replace(/(?<![\w$])([a-z]{2,3}):"((?:[^"\\]|\\.)*)"/g, (whole, code: string, raw: string) => {
+    const words = HEADLINES.get(code);
+    if (!words || scriptValue(raw) !== words.site[part]) return whole;
+    changed.add(code);
+    return `${code}:"${words.desktop[part]}"`;
+  });
+}
+
+function rewordLanguages(text: string, seen: WordingObserver | undefined, platform: string): string {
+  let out = text;
+  if (HEADLINES.size > 0 && out.includes('{en:"Right in your "')) {
+    const current = out;
+    out = current.replace(HEADLINE_IN_SCRIPT, (match: string, first: string, middle: string, second: string, at: number) => {
+      const changed = new Set<string>();
+      const after = `{en:"Right in your ",${rewordHeadlineValues(first, 0, changed)}}),${middle}${rewordHeadlineValues(second, 1, changed)}}`;
+      for (const code of changed) seen?.(`${code}:headline`, match, after, at, current);
+      return after;
+    });
+  }
+  for (const language of languageRules(platform)) {
+    if (!language.trigger.test(out)) continue;
+    const words = language.headlineWords;
+    if (language.headline && words) {
+      const current = out;
+      out = current.replace(language.headline, (match: string, element: string, at: number) => {
+        const after = words[0] + element + words[1];
+        seen?.(`${language.code}:headline`, match, after, at, current);
+        return after;
+      });
+    }
+    if (!language.find) continue;
+    const current = out;
+    out = current.replace(language.find, (...args: unknown[]) => {
+      const match = args[0] as string;
+      const position = args.findIndex((a, i) => i > 0 && typeof a === 'number');
+      let group = 1;
+      while (group < position && args[group] === undefined) group++;
+      const word = language.words[group - 1];
+      if (!word) return match;
+      seen?.(`${language.code}:${word.id}`, match, word.to, args[position] as number, current);
+      return word.to;
+    });
+  }
+  return out;
+}
+
+export function mayNeedRewording(text: string): boolean {
+  return TRIGGER.test(text) || ANY_LANGUAGE_TRIGGER.test(text);
+}
+
+/**
+ * Tells a caller which rule changed what; for the tests and the wording survey. A rule for
+ * English is told by its place in wordingRules(platform), a phrase of another language as
+ * "<code>:<place in its list>", and that language's headline as "<code>:headline".
+ */
+export type WordingObserver = (rule: number | string, before: string, after: string, at: number, text: string) => void;
 
 /**
  * A text of the website in the words of the desktop app on the given system, by default the
- * one the app runs on. The rule numbers `seen` is told are places in wordingRules(platform).
+ * one the app runs on: first the phrases of the site's other languages, then the English rules.
  */
 export function rewordText(text: string, seen?: WordingObserver, platform: string = HOST_PLATFORM): string {
-  if (!TRIGGER.test(text)) return text;
-  let out = text;
+  let out = ANY_LANGUAGE_TRIGGER.test(text) || text.includes('{en:"Right in your "') ? rewordLanguages(text, seen, platform) : text;
+  if (!TRIGGER.test(out)) return out;
   wordingRules(platform).forEach(({ from, to }, index) => {
     from.lastIndex = 0;
     if (!from.test(out)) return;
@@ -386,12 +580,16 @@ const PAGE_TITLES: Readonly<Record<string, string>> = {
   'Files Tools': 'File Tools',
   'Utilities Tools': 'Utilities',
   Settings: 'Tool Settings',
+  ...Object.fromEntries(LANGUAGE_WORDING.flatMap((language) => Object.entries(language.pageTitles ?? {}))),
 };
+
+/** What the site adds after a name in its other languages, the longest first. */
+const TITLE_EXTRAS: readonly string[] = LANGUAGE_WORDING.flatMap((language) => language.titleExtras ?? []).sort((a, b) => b.length - a.length);
 
 /**
  * A page title of the website for the window's title bar and the toolbar: the tool's own
- * name without the website's additions ("| Free, No Upload | Jellykit"). The home page's
- * title is an advertising line and gives no name at all.
+ * name without the website's additions ("| Free, No Upload | Jellykit", or what the site adds
+ * in another language). The home page's title is an advertising line and gives no name at all.
  */
 export function desktopTitle(title: string): string {
   const parts = title
@@ -401,10 +599,13 @@ export function desktopTitle(title: string): string {
   const first = parts[0] ?? '';
   if (parts.length <= 1 && new RegExp(`^${SITE_NAME}\\b`).test(first)) return '';
   const kept = parts.filter((part, i) => i === 0 || !(part === SITE_NAME || /^Free\b/.test(part)));
-  const name = kept
-    .join(' | ')
-    .replace(/^(?:Free )?Online /, '')
-    .replace(/ Online\b/g, '')
-    .trim();
+  let name = kept.join(' | ').trim();
+  const extra = TITLE_EXTRAS.find((words) => name.endsWith(words));
+  name = extra
+    ? name.slice(0, name.length - extra.length).trim()
+    : name
+        .replace(/^(?:Free )?Online /, '')
+        .replace(/ Online\b/g, '')
+        .trim();
   return PAGE_TITLES[name] ?? name;
 }

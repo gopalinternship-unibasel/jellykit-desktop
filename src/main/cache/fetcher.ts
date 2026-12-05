@@ -188,6 +188,16 @@ export class SiteFetcher {
     this.hooks.onBuildChange?.(buildId);
   }
 
+  /**
+   * Stores an answer for a key that did not come from the site: one from the English pack the
+   * app downloaded from GitHub. It is saved the way a fresh answer from the site would be
+   * (staged while an update is pending), but it says nothing about the build the site runs
+   * now, so the live build is left alone.
+   */
+  async storeAnswer(key: string, res: UpstreamResult): Promise<FetchOutcome> {
+    return this.record(key, res, { fromWindow: false, noteBuilds: false });
+  }
+
   private async doFetch(key: string, opts: FetchKeyOptions): Promise<FetchOutcome> {
     const stagedEntry = this.store.getStaged(key);
     // The newest version in the store is the one worth re-validating.
@@ -197,6 +207,23 @@ export class SiteFetcher {
     if (conditional) headers['if-none-match'] = known!.e!;
     const res = await this.upstream(upstreamUrlFor(key), { headers, timeoutMs: opts.timeoutMs });
 
+    // A 304 only means something in answer to If-None-Match; that also bounds the retry below.
+    if (!res.redirectTo && res.status === 304 && conditional) {
+      const shelf = stagedEntry ? 'staged' : 'live';
+      const hit = await this.store.read(key, shelf);
+      if (!hit) {
+        // The server confirmed a body the store no longer has (read() has dropped the
+        // entry): ask again without a condition.
+        return this.doFetch(key, { ...opts, conditional: false });
+      }
+      this.store.touch(key, shelf);
+      return { kind: 'not-modified', entry: hit.entry, body: hit.body, staged: stagedEntry !== undefined };
+    }
+    return this.record(key, res, { fromWindow: !!opts.fromWindow, noteBuilds: true });
+  }
+
+  /** Stores an answer (a redirect within the site, a 200 or a 404) and says what became of it. */
+  private async record(key: string, res: UpstreamResult, opts: { fromWindow: boolean; noteBuilds: boolean }): Promise<FetchOutcome> {
     if (res.redirectTo) {
       let target: URL | null = null;
       try {
@@ -213,27 +240,14 @@ export class SiteFetcher {
         return { kind: 'upstream-error', status, headers: {}, body: Buffer.alloc(0) };
       }
       const loc = target.pathname + target.search;
-      const { entry, staged } = await this.save(key, { status, contentType: 'text/plain', location: loc }, Buffer.alloc(0), !!opts.fromWindow);
+      const { entry, staged } = await this.save(key, { status, contentType: 'text/plain', location: loc }, Buffer.alloc(0), opts.fromWindow);
       return { kind: 'redirect', entry, staged };
-    }
-
-    // A 304 only means something in answer to If-None-Match; that also bounds the retry below.
-    if (res.status === 304 && conditional) {
-      const shelf = stagedEntry ? 'staged' : 'live';
-      const hit = await this.store.read(key, shelf);
-      if (!hit) {
-        // The server confirmed a body the store no longer has (read() has dropped the
-        // entry): ask again without a condition.
-        return this.doFetch(key, { ...opts, conditional: false });
-      }
-      this.store.touch(key, shelf);
-      return { kind: 'not-modified', entry: hit.entry, body: hit.body, staged: stagedEntry !== undefined };
     }
 
     if (res.status === 200 || res.status === 404) {
       // Learn which build the answer belongs to before it is stored: that decides whether
       // it may replace the saved copy or has to wait in the staging area.
-      if (res.status === 200) {
+      if (res.status === 200 && opts.noteBuilds) {
         let buildId: string | null = null;
         if (key.endsWith('/__next._tree.txt')) buildId = parseRouteTree(res.body.toString('utf8')).buildId;
         else if (isDocumentKey(key)) buildId = documentBuildId(res.body.toString('utf8'));
@@ -249,7 +263,7 @@ export class SiteFetcher {
           headers: replay,
         },
         res.body,
-        !!opts.fromWindow,
+        opts.fromWindow,
       );
       return { kind: 'stored', entry, body: res.body, staged };
     }

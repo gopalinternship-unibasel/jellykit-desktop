@@ -2,6 +2,7 @@
 // checks that it works on the system it runs on (Windows, macOS or Linux).
 //
 //   node tests/e2e/release-smoke.mjs --exe <packaged program> --out <dir> [--no-sync] [--timeout-min N]
+//                                    [--pack-url <url>] [--language <code>]
 //                                    [--expect-sandbox] [--appimage-fuse] [--app-arg <arg>]...
 //
 //   --exe             The packaged program:
@@ -16,7 +17,12 @@
 //                     summary.json. A profile there that holds a complete offline library is not
 //                     deleted; the run stops and asks for another folder.
 //   --no-sync         Leave out the offline library: no download, and no second start offline.
-//   --timeout-min     How long the download may take, in minutes (15 by default).
+//   --timeout-min     How long each download may take, in minutes (15 by default).
+//   --pack-url        Where the app gets the English pack: the address of a folder that holds
+//                     pack-en.json (it sets JELLYKIT_PACK_URL). Without it, the app uses the
+//                     "offline-pack" release on GitHub, as it does for users.
+//   --language        A second language to save from the site after English, as a two-letter
+//                     code (de, for example). Without it, no other language is saved.
 //   --expect-sandbox  Fail when the app runs with the --no-sandbox switch, that is without
 //                     Chromium's sandbox. Without it, whether the switch is there is only recorded.
 //   --appimage-fuse   For an .AppImage: start it the normal way, mounted through FUSE, instead of
@@ -41,31 +47,36 @@
 //      the release machines). With --expect-sandbox, the app must run without --no-sandbox.
 //   2. The home page is worded for the desktop ("Right on your desktop", not "Right in your browser").
 //   3. A tool page opens and shows the tool, not an error page.
-//   4. Unless --no-sync: the whole site is downloaded once for offline use, until the library
-//      index (<profile>/offline-library/index.json) says meta.complete, then the app is closed.
+//   4. Unless --no-sync: the English pages are saved for offline use, as on a first start: from
+//      the English pack on GitHub (or at --pack-url), with no file from the site itself, until
+//      the library index (<profile>/offline-library/index.json) says meta.complete. With
+//      --language, that language is then saved from the site. Then the app is closed.
 //   5. Unless --no-sync: the app starts again with the network cut (JELLYKIT_FORCE_OFFLINE=1),
-//      and the home page and two tool pages load from the saved copy.
+//      and the home page and two tool pages load from the saved copy. A page in another
+//      language loads too when it was saved with --language; without --language, a German page
+//      shows the app's own page that says the German pages are not saved.
 // Pictures of every step are saved where the system allows (best effort). The run ends with a
 // readable summary; it exits with 1 when any check failed or was not run. The last check, that
 // the main process logged no fault, reads the fresh profile's errors.log, so it is not run when
 // the profile could not be emptied.
 //
-// The site is a free service of someone else: the run loads a few pages and downloads the
-// site at most once, and the app's own automatic download is switched off in the fresh profile
-// so that it does not start a second one.
+// The site is a free service of someone else: the run loads a few pages, takes English from
+// GitHub, and downloads at most one other language from the site. The app's own automatic
+// download is switched off in the fresh profile so that it does not start a second one.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { closeApp, emptyProfile, endProcessTree, launch, resolveExecutable, root, shellPage, sitePage, sleep, viewShots, windowShot } from './harness.mjs';
+import { isLanguageFolder, languageFolderOf } from './languages.mjs';
 
 const SITE = 'https://jellykit.site';
 
 // ---- arguments -------------------------------------------------------------------------
 
 const usage =
-  'usage: node tests/e2e/release-smoke.mjs --exe <packaged program> --out <dir> [--no-sync] [--timeout-min N] [--expect-sandbox] [--appimage-fuse] [--app-arg <arg>]...';
+  'usage: node tests/e2e/release-smoke.mjs --exe <packaged program> --out <dir> [--no-sync] [--timeout-min N] [--pack-url <url>] [--language <code>] [--expect-sandbox] [--appimage-fuse] [--app-arg <arg>]...';
 // One pass, so that a value (of --app-arg, say) is never read as a flag of its own.
-const opts = { exe: undefined, out: undefined, sync: true, timeoutMin: '15', expectSandbox: false, appimageFuse: false, appArgs: [] };
+const opts = { exe: undefined, out: undefined, sync: true, timeoutMin: '15', packUrl: undefined, language: undefined, expectSandbox: false, appimageFuse: false, appArgs: [] };
 {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -80,6 +91,8 @@ const opts = { exe: undefined, out: undefined, sync: true, timeoutMin: '15', exp
     if (a === '--exe') opts.exe = value();
     else if (a === '--out') opts.out = value();
     else if (a === '--timeout-min') opts.timeoutMin = value();
+    else if (a === '--pack-url') opts.packUrl = value();
+    else if (a === '--language') opts.language = value();
     else if (a === '--app-arg') opts.appArgs.push(value());
     else if (a === '--no-sync') opts.sync = false;
     else if (a === '--expect-sandbox') opts.expectSandbox = true;
@@ -103,6 +116,24 @@ if (!Number.isFinite(timeoutMin) || timeoutMin <= 0) {
   process.exit(2);
 }
 const appArgs = opts.appArgs;
+const packUrl = opts.packUrl ?? null;
+if (packUrl !== null && !/^https?:\/\/\S+$/i.test(packUrl)) {
+  console.error('--pack-url needs an http or https address\n' + usage);
+  process.exit(2);
+}
+const language = opts.language ?? null;
+if (language !== null && (!isLanguageFolder(language) || language === 'en')) {
+  console.error('--language needs a language code other than en, such as de or bho\n' + usage);
+  process.exit(2);
+}
+if (!sync && (packUrl || language)) {
+  console.error('--pack-url and --language need the offline library; leave out --no-sync\n' + usage);
+  process.exit(2);
+}
+/** The language whose pages the offline run opens besides English. */
+const otherLanguage = language ?? 'de';
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+const otherName = languageNames.of(otherLanguage) ?? otherLanguage;
 const expectSandbox = opts.expectSandbox;
 if (!existsSync(exe)) {
   console.error(`The packaged program was not found: ${exe}\n${usage}`);
@@ -126,6 +157,7 @@ mkdirSync(shots, { recursive: true });
 const appEnv = {};
 if (isAppImage && opts.appimageFuse) delete process.env.APPIMAGE_EXTRACT_AND_RUN;
 else if (isAppImage && !process.env.APPIMAGE_EXTRACT_AND_RUN) appEnv.APPIMAGE_EXTRACT_AND_RUN = '1';
+if (packUrl) appEnv.JELLYKIT_PACK_URL = packUrl;
 
 // ---- recording -------------------------------------------------------------------------
 
@@ -257,6 +289,52 @@ const readIndexMeta = () => {
     return null;
   }
 };
+
+/**
+ * Starts a download with `begin` and waits until the app runs no download task any more and
+ * the library index says complete and `isDone(meta)`. Fails when the download ends with an
+ * error, does not start within 30 s, or takes longer than --timeout-min.
+ */
+async function waitForLibrary(invoke, begin, isDone) {
+  await begin();
+  const t0 = Date.now();
+  const limit = timeoutMin * 60 * 1000;
+  let lastPrint = t0;
+  let status = null;
+  let started = false;
+  let endedAt = null;
+  for (;;) {
+    await sleep(2000);
+    status = (await invoke('library:status').catch(() => null)) ?? status;
+    const meta = readIndexMeta();
+    const elapsed = Date.now() - t0;
+    const p = status?.progress;
+    const busy = Boolean(p?.running || status?.task);
+    if (busy) {
+      started = true;
+      endedAt = null;
+    }
+    if (status && !busy && meta?.complete === true && isDone(meta)) break;
+    if (p && !busy) {
+      if (p.phase === 'error' || p.phase === 'cancelled') {
+        throw new Error(`the download ended with "${p.phase}": ${p.error ?? 'no reason given'}; ${p.failed} files failed; missing: ${(status.missing ?? []).slice(0, 5).join(', ')}`);
+      }
+      if (!started && elapsed > 30000) throw new Error(`the download did not start (online: ${status.online}, work offline: ${status.workOffline})`);
+      // The index is written a moment after the download ends.
+      if (started) endedAt ??= Date.now();
+      if (endedAt && Date.now() - endedAt > 30000) throw new Error(`the download ended, but the library index does not say complete (${status.routesCached}/${status.routesTotal} pages, languages ${JSON.stringify(meta?.languages)}; missing: ${(status.missing ?? []).slice(0, 5).join(', ')})`);
+    }
+    if (elapsed > limit) {
+      await invoke('library:cancel').catch(() => undefined);
+      throw new Error(`not complete after ${timeoutMin} min: ${p ? `${p.phase}, ${p.done}/${p.total}` : 'no status'}`);
+    }
+    if (Date.now() - lastPrint >= 30000) {
+      lastPrint = Date.now();
+      console.log(`  download: ${p?.phase ?? '?'}, ${p?.done ?? 0}/${p?.total ?? 0}, ${((p?.bytes ?? 0) / 1e6).toFixed(1)} MB, ${status?.routesCached ?? 0}/${status?.routesTotal ?? 0} pages saved, ${Math.round(elapsed / 1000)} s`);
+    }
+  }
+  return { status, seconds: Math.round((Date.now() - t0) / 1000) };
+}
 
 /** What a page of the site shows, read in the page. */
 const readPage = (page) =>
@@ -497,52 +575,51 @@ try {
         step = '4 offline library';
         console.log('\n--- 4 offline library ---');
         const t4 = Date.now();
-        downloaded = await check('the whole site is downloaded for offline use', async () => {
+        const invoke = (channel, ...args) => toolbar.evaluate(([c, a]) => window.shell.invoke(c, ...a), [channel, args]);
+        const source = packUrl ? `the pack at ${packUrl}` : 'the English pack on GitHub';
+        downloaded = await check(`the English pages are saved from ${source}, not from the site`, async () => {
           expect(toolbar, 'the toolbar view is not there');
-          const invoke = (channel, ...args) => toolbar.evaluate(([c, a]) => window.shell.invoke(c, ...a), [channel, args]);
-          await invoke('library:sync', { force: false });
-          const t0 = Date.now();
-          const limit = timeoutMin * 60 * 1000;
-          let lastPrint = t0;
-          let status = null;
-          let endedAt = null;
-          for (;;) {
-            await sleep(2000);
-            status = (await invoke('library:status').catch(() => null)) ?? status;
-            const meta = readIndexMeta();
-            const elapsed = Date.now() - t0;
-            const p = status?.progress;
-            if (meta?.complete === true && p && !p.running) break;
-            if (p && !p.running) {
-              if (p.phase === 'error' || p.phase === 'cancelled') {
-                throw new Error(`the download ended with "${p.phase}": ${p.error ?? 'no reason given'}; ${p.failed} files failed; missing: ${(status.missing ?? []).slice(0, 5).join(', ')}`);
-              }
-              if (p.phase === 'idle' && elapsed > 30000) throw new Error(`the download did not start (online: ${status.online}, work offline: ${status.workOffline})`);
-              // The index is written a moment after the download ends.
-              if (p.phase === 'done') endedAt ??= Date.now();
-              if (endedAt && Date.now() - endedAt > 30000) throw new Error(`the download ended, but the library index does not say complete (${status.routesCached}/${status.routesTotal} pages; missing: ${(status.missing ?? []).slice(0, 5).join(', ')})`);
-            }
-            if (elapsed > limit) {
-              await invoke('library:cancel').catch(() => undefined);
-              throw new Error(`not complete after ${timeoutMin} min: ${p ? `${p.phase}, ${p.done}/${p.total} files` : 'no status'}`);
-            }
-            if (Date.now() - lastPrint >= 30000) {
-              lastPrint = Date.now();
-              console.log(`  download: ${p?.phase ?? '?'}, ${p?.done ?? 0}/${p?.total ?? 0} files, ${((p?.bytes ?? 0) / 1e6).toFixed(1)} MB, ${status?.routesCached ?? 0}/${status?.routesTotal ?? 0} pages saved, ${Math.round(elapsed / 1000)} s`);
-            }
-          }
+          const { status, seconds } = await waitForLibrary(invoke, () => invoke('library:sync', { force: false }), (meta) => meta.languages?.includes('en'));
+          const meta = readIndexMeta();
+          const p = status.progress;
+          expect(meta.englishFrom === 'github', `the index says the English pages came from "${meta.englishFrom}", not from GitHub`);
+          expect(JSON.stringify(meta.languages) === '["en"]', `the saved languages are ${JSON.stringify(meta.languages)}, not English alone`);
+          expect(p.fromPack > 0, 'no file came from the pack');
+          expect(p.fromSite === 0, `${p.fromSite} files came from the site instead of the pack`);
+          expect(meta.routes.every((r) => languageFolderOf(r) === null), 'the saved pages include pages of another language');
           syncInfo = {
-            seconds: Math.round((Date.now() - t0) / 1000),
+            seconds,
             buildId: status.buildId,
             pages: `${status.routesCached}/${status.routesTotal}`,
             files: status.files,
             bytes: status.bytes,
             diskBytes: status.diskBytes,
-            failed: status.progress.failed,
+            failed: p.failed,
+            fromPack: p.fromPack,
+            fromSite: p.fromSite,
+            languages: meta.languages,
+            englishFrom: meta.englishFrom,
           };
-          return `${syncInfo.pages} pages, ${syncInfo.files} files, ${(syncInfo.bytes / 1e6).toFixed(1)} MB in ${syncInfo.seconds} s`;
+          return `${syncInfo.pages} pages, ${syncInfo.files} files, ${(syncInfo.bytes / 1e6).toFixed(1)} MB in ${seconds} s; ${p.fromPack} files from the pack, ${p.fromSite} from the site`;
         });
         await shoot(app, '4-library');
+        if (downloaded && language) {
+          downloaded = await check(`the ${otherName} pages are saved from the site when asked`, async () => {
+            const before = readIndexMeta();
+            const englishPages = before.routes.length;
+            const { status, seconds } = await waitForLibrary(invoke, () => invoke('library:addLanguage', language), (meta) => meta.languages?.includes(language));
+            const meta = readIndexMeta();
+            const p = status.progress;
+            const pages = meta.routes.filter((r) => r.startsWith(`/${language}/`)).length;
+            expect(pages > 0, `no ${otherName} page is in the saved copy`);
+            expect(meta.languages.includes('en'), 'English is no longer saved');
+            expect(meta.routes.length - pages === englishPages, `the English pages went from ${englishPages} to ${meta.routes.length - pages}`);
+            expect(p.fromSite > 0, 'no file came from the site');
+            syncInfo.language = { code: language, pages, seconds, fromSite: p.fromSite, fromPack: p.fromPack, englishFrom: meta.englishFrom, buildId: meta.buildId };
+            return `${pages} ${otherName} pages in ${seconds} s, ${p.fromSite} files from the site; English from ${meta.englishFrom}`;
+          });
+          await shoot(app, '4-library-language');
+        }
         timings['4 offline library'] = Date.now() - t4;
       }
     } finally {
@@ -611,6 +688,38 @@ try {
           });
           await shoot(app, `5-offline-tool-${n + 1}`);
         }
+        if (language) {
+          const meta = readIndexMeta();
+          const routes = new Set(meta?.routes ?? []);
+          // The same tool in the saved language, or else any saved tool page of that language.
+          const target = toolPaths.map((t) => `/${language}${t}`).find((t) => routes.has(t)) ?? [...routes].find((r) => r.startsWith(`/${language}/tools/`));
+          await check(`a ${otherName} tool page loads from the saved copy`, async () => {
+            expect(site, 'the site view is not there');
+            expect(target, `the saved copy holds no ${otherName} tool page`);
+            return `${target}: ${await openTool(site, target)}`;
+          });
+          await shoot(app, '5-offline-language');
+        } else {
+          const target = `/${otherLanguage}${toolPaths[0] ?? '/'}`;
+          await check(`a ${otherName} page says that the ${otherName} pages are not saved`, async () => {
+            expect(site, 'the site view is not there');
+            await site.goto(SITE + target, { waitUntil: 'load', timeout: 60000 });
+            let last = null;
+            const seen = await until(
+              () => readPage(site).then((p) => ((last = p), p.offlinePage || p.errorPage || p.controls > 0 ? p : null)).catch(() => null),
+              `${target} shows nothing`,
+              30000,
+            ).catch((e) => {
+              throw new Error(`${e.message}; the page shows ${JSON.stringify(last)}`);
+            });
+            expect(seen.offlinePage, `${target} does not show the app's "not available offline" page: "${seen.title}" / "${seen.h1}"`);
+            const text = await site.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
+            const said = `the ${otherName} pages are not saved on this computer`;
+            expect(text.includes(said), `the page does not say "${said}": ${text.slice(0, 300)}`);
+            return `${target}: "${seen.h1}", says "${said}"`;
+          });
+          await shoot(app, '5-offline-other-language');
+        }
       } finally {
         const closed = await closeApp(app, 30000);
         running.delete(app);
@@ -671,7 +780,7 @@ function report() {
     ok: checks.length > 0 && checks.every((c) => c.ok),
     exe,
     out,
-    options: { sync, timeoutMin, expectSandbox, appimageFuse: opts.appimageFuse, appArgs },
+    options: { sync, timeoutMin, packUrl, language, expectSandbox, appimageFuse: opts.appimageFuse, appArgs },
     host: { platform: process.platform, arch: process.arch, release: os.release(), node: process.versions.node },
     app: appInfo,
     sandbox: sandboxInfo,

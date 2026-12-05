@@ -25,12 +25,19 @@ const SAMPLES: ReadonlyArray<readonly [string, string]> = [
     'children:["Right in your ",(0,a.jsx)("span",{className:"mark mt-2 px-2",children:"browser."})]',
     'children:["Right on your ",(0,a.jsx)("span",{className:"mark mt-2 px-2",children:"desktop."})]',
   ],
-  // The same headline in the script of the site's build of December 2026, with all languages.
+  // The same headline in the script of the site's build of December 2026, which holds it in
+  // every language. The values of the other languages are changed by their own lists
+  // (tests/unit/language-wording.test.ts); here they stand under a code the site does not use.
   [
-    'children:[d({en:"Right in your ",zh:"就在你的",ja:"あなたの",es:"Directo en tu ",fr:"Directement dans votre ",ar:"مباشرةً في ",de:"Direkt in deinem ",hi:"सीधे आपके "}),(0,a.jsx)("span",{className:"mark mt-2 rotate-[-1.5deg] bg-[var(--yellow)] px-2",children:d({en:"browser.",zh:"浏览器。",ja:"ブラウザで。",es:"navegador.",fr:"navigateur.",ar:"متصفحك.",de:"Browser.",hi:"ब्राउज़र में।"})})]',
-    'children:[d({en:"Right on your ",zh:"就在你的",ja:"あなたの",es:"Directo en tu ",fr:"Directement dans votre ",ar:"مباشرةً في ",de:"Direkt in deinem ",hi:"सीधे आपके "}),(0,a.jsx)("span",{className:"mark mt-2 rotate-[-1.5deg] bg-[var(--yellow)] px-2",children:d({en:"desktop.",zh:"浏览器。",ja:"ブラウザで。",es:"navegador.",fr:"navigateur.",ar:"متصفحك.",de:"Browser.",hi:"ब्राउज़र में।"})})]',
+    'children:[d({en:"Right in your ",xx:"Direkt in deinem ",xy:"就在你的"}),(0,a.jsx)("span",{className:"mark mt-2 rotate-[-1.5deg] bg-[var(--yellow)] px-2",children:d({en:"browser.",xx:"Browser.",xy:"浏览器。"})})]',
+    'children:[d({en:"Right on your ",xx:"Direkt in deinem ",xy:"就在你的"}),(0,a.jsx)("span",{className:"mark mt-2 rotate-[-1.5deg] bg-[var(--yellow)] px-2",children:d({en:"desktop.",xx:"Browser.",xy:"浏览器。"})})]',
   ],
   ['Files are read by this tab and processed with browser APIs.', 'Files are read by this app and processed on your computer.'],
+  // the home page's line under the headline, since December 2026
+  [
+    '546 free tools to edit photos, compress images, merge and sign PDFs, clean up data, format code and convert files. No sign-up, no install.',
+    '546 free tools to edit photos, compress images, merge and sign PDFs, clean up data, format code and convert files. No sign-up, nothing else to install.',
+  ],
   ['Tap the star on any tool to keep it here.', 'Click the star on any tool to keep it here.'],
   ['Open a tool and tap the ☆ next to its name.', 'Open a tool and click the ☆ next to its name.'],
   ['543 free online tools for PDFs, images and more.', '543 free tools for PDFs, images and more.'],
@@ -359,7 +366,7 @@ describe('desktop wording', () => {
       });
 
       it('uses every rule at least once in these samples', () => {
-        const used = new Set<number>();
+        const used = new Set<number | string>();
         for (const [website] of samples) rewordText(website, (rule) => used.add(rule), os);
         const unused = rules.map((rule, i) => (used.has(i) ? null : `#${i} ${rule.from.source}`)).filter(Boolean);
         expect(unused).toEqual([]);

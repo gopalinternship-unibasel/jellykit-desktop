@@ -4,6 +4,8 @@ import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzip, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import { ENGLISH, languageOfPath, sortLanguages } from '../../shared/site-pages';
+import { routeOfKey } from '../../shared/urlkey';
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -48,6 +50,23 @@ export interface LibraryMeta {
   /** Route list of the last completed download. */
   routes: string[];
   missing: string[];
+  /**
+   * Languages the saved copy holds: 'en' for the pages at the root, and the folder of each other
+   * language (two letters, or three: bho, mai). Empty while nothing is saved.
+   */
+  languages: string[];
+  /**
+   * Set by versions that count three-letter folders (/bho/, /mai/) as languages. Earlier
+   * versions counted their pages as English.
+   */
+  threeLetterLanguages: boolean;
+  /** Every language the site offered at the last download (from its sitemap). */
+  siteLanguages: string[];
+  /**
+   * Where the English pages of the saved copy came from: the English pack on the app's GitHub
+   * releases page, or the site itself.
+   */
+  englishFrom: 'github' | 'site' | null;
 }
 
 interface IndexFile {
@@ -84,7 +103,17 @@ const emptyMeta = (): LibraryMeta => ({
   complete: false,
   routes: [],
   missing: [],
+  languages: [],
+  threeLetterLanguages: true,
+  siteLanguages: [],
+  englishFrom: null,
 });
+
+/** The language of a key that belongs to a page (the page and its payload files), or null for shared files. */
+export function languageOfKey(key: string): string | null {
+  const route = routeOfKey(key);
+  return route === null ? null : languageOfPath(route);
+}
 
 /**
  * Content-addressed store for the site's files. The index (key -> entry) lives in memory and
@@ -135,7 +164,22 @@ export class CacheStore {
       if (parsed && parsed.version === 1 && parsed.entries && typeof parsed.entries === 'object') {
         this.entries = new Map(Object.entries(parsed.entries));
         this.staged = new Map(Object.entries(parsed.staged && typeof parsed.staged === 'object' ? parsed.staged : {}));
-        this.metaValue = { ...emptyMeta(), ...parsed.meta };
+        const stored: Partial<LibraryMeta> = parsed.meta ?? {};
+        this.metaValue = { ...emptyMeta(), ...stored };
+        // An index written before the copy was kept per language held whatever the download of
+        // the time took in: its languages are those of its pages. Its English pages came from
+        // the site.
+        if (!Array.isArray(stored.languages)) {
+          this.metaValue.languages = sortLanguages(this.metaValue.routes.map((r) => languageOfPath(r)));
+          this.metaValue.englishFrom = this.metaValue.languages.includes('en') ? 'site' : null;
+        } else if (stored.threeLetterLanguages !== true && this.metaValue.languages.includes(ENGLISH)) {
+          // Written by a version that counted /bho/, /mai/ ... as English: those pages were saved
+          // with the English ones, so their languages are saved too.
+          const threeLetter = this.metaValue.routes.map((r) => languageOfPath(r)).filter((l) => l.length === 3);
+          this.metaValue.languages = sortLanguages([...this.metaValue.languages, ...threeLetter]);
+        }
+        this.metaValue.threeLetterLanguages = true;
+        if (!Array.isArray(stored.siteLanguages)) this.metaValue.siteLanguages = [...this.metaValue.languages];
         // An index written before liveSince existed, while an update was pending: the build
         // files the window fetched since the last finished download may belong to the new build.
         if (this.updatePending && this.metaValue.liveSince === null) {
@@ -459,6 +503,24 @@ export class CacheStore {
 
   delete(key: string): void {
     if (this.entries.delete(key)) this.markDirty();
+  }
+
+  /**
+   * Removes every key `drop` accepts, from the saved copy and from the staging area. Their
+   * bodies go with the next gc(). Returns the number of keys removed.
+   */
+  removeKeys(drop: (key: string) => boolean): number {
+    let removed = 0;
+    for (const map of [this.entries, this.staged]) {
+      for (const key of [...map.keys()]) {
+        if (drop(key)) {
+          map.delete(key);
+          removed++;
+        }
+      }
+    }
+    if (removed > 0) this.markDirty();
+    return removed;
   }
 
   /** Files and bytes of the saved copy; diskBytes also counts the bodies waiting in the staging area. */

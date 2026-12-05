@@ -48,6 +48,8 @@ export interface MainWindowHooks {
   onStay: () => void;
   /** Opens a page of the app (Settings, Privacy, Contact) in its own window. */
   openPanel: (route: PanelRoute) => void;
+  /** The site view now shows this path of the site (for the languages of the offline copy). */
+  onSitePath?: (pathname: string) => void;
   icon: string | undefined;
 }
 
@@ -716,6 +718,7 @@ export class MainWindow {
       this.dropHiddenNeighbours();
       push();
       this.rememberPath();
+      if (path) this.hooks.onSitePath?.(path);
     };
     wc.on('did-navigate', navigated);
     wc.on('did-navigate-in-page', navigated);
